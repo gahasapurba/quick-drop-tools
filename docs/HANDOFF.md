@@ -65,9 +65,14 @@ Kondisi sebelumnya: policy `FOR ALL` untuk anon di `drops` dan `storage.objects`
 - `server.js` lokal sebelumnya menyajikan semua berkas di folder (termasuk `/.env`); kini hanya `index.html`, `app.js`, `style.css`. Netlify: `/scripts`, `/e2e`, `/supabase`, `/docs`, `server.js`, `start.sh`, `supabase_schema.sql` → 404.
 - Uji `e2e/fase1-smoke.mjs`: login, kirim teks & gambar, signed URL, download, hapus, sesi, keluar, jumlah baris kembali semula, dan (`CHECK_RLS=1`) anon tidak bisa baca/kirim/hapus/daftar berkas/unggah/daftar akun.
 
+> [!IMPORTANT]
+> **Integrasi Supabase GitHub aktif** (check-run "Supabase Preview"): setiap berkas baru di `supabase/migrations/` **langsung diterapkan ke produksi saat di-push ke `main`** (tercatat di `supabase_migrations.schema_migrations`). Jadi push migration = perubahan produksi: minta OK dulu, dan pastikan klien yang cocok ikut di commit yang sama.
+
 **Membaca drop sebagai AI** (jalur serah-terima): anon key tidak lagi bisa. Pakai SQL Management API (`SUPABASE_MGMT_TOKEN`) atau login dengan `QD_OWNER_EMAIL`/`QD_OWNER_PASSWORD`.
 
 ---
+
+**Catatan 28 Nov 2026:** saat rilis Fase 1, akun Netlify mencapai batas pemakaian — ketiga situs (QuickDrop, Bapekkris, CNT) membalas `503 usage_exceeded` dan build commit `b9b1868` tertahan. Klien baru sudah diuji 23/23 di localhost terhadap produksi (RLS aktif). Setelah kuota Netlify pulih/di-upgrade: pastikan deploy terbaru tayang, lalu `BASE_URL=https://quick-drop-gahasa.netlify.app CHECK_RLS=1 node e2e/fase1-smoke.mjs`. Sementara itu QuickDrop dipakai lewat `node server.js` (http://localhost:3333).
 
 ## 6. Langkah berikutnya
 
