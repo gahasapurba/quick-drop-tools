@@ -797,3 +797,34 @@ textarea#dropText:focus {
     display: none; /* Icon only on mobile */
   }
 }
+
+/* Login pemilik (Fase 1) */
+body.locked .app-container {
+  filter: blur(6px);
+  pointer-events: none;
+  user-select: none;
+}
+
+.login-error {
+  min-height: 1.1em;
+  margin: 0;
+  font-size: 0.82rem;
+  color: #f87171;
+}
+
+.account-email {
+  margin-left: 0.4rem;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14rem;
+}
+
+.account-email:empty {
+  display: none;
+}
+
+.account-email::before {
+  content: '· ';
+}

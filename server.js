@@ -16,12 +16,24 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon'
 };
 
+// Hanya berkas aplikasi yang disajikan — jangan pernah .env, skrip, atau berkas lain di folder ini
+const PUBLIC_FILES = new Set(['/index.html', '/app.js', '/style.css']);
+
 const server = http.createServer((req, res) => {
-  let reqPath = req.url.split('?')[0];
+  let reqPath;
+  try {
+    reqPath = decodeURIComponent(req.url.split('?')[0]);
+  } catch {
+    reqPath = '';
+  }
   if (reqPath === '/') reqPath = '/index.html';
 
-  const safePath = path.normalize(reqPath).replace(/^(\.\.[\/\\])+/, '');
-  const filePath = path.join(ROOT_DIR, safePath);
+  if (!PUBLIC_FILES.has(reqPath)) {
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('404 Not Found');
+    return;
+  }
+  const filePath = path.join(ROOT_DIR, reqPath);
 
   fs.stat(filePath, (err, stats) => {
     if (err || !stats.isFile()) {

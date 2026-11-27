@@ -3,8 +3,19 @@
 // ==============================================================================
 
 let supabaseClient = null;
+let currentUser = null;
+let realtimeChannel = null;
 let currentTab = 'text';
 let selectedFiles = []; // Mendukung multi-file & multi-foto
+
+// Project QuickDrop. Anon key memang publik (dikirim ke browser); keamanan data dijaga
+// oleh RLS: hanya pemilik yang login yang bisa membaca, mengirim, dan menghapus drop.
+const SUPABASE_URL = 'https://icwuoqzwrflpuvmfcglx.supabase.co';
+const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imljd3VvcXp3cmZscHV2bWZjZ2x4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMwODg3ODUsImV4cCI6MjEwODY2NDc4NX0.ZevyUa5jviGXy9ALzL9GHvP-1smppmKzauACfFW9feo';
+const BUCKET = 'drop-files';
+const MAX_FILE_BYTES = 50 * 1024 * 1024; // batas bucket (Supabase Free Tier)
+const SIGNED_URL_TTL = 60 * 60; // detik
+const signedUrlCache = new Map(); // file_path -> { url, expiresAt }
 
 // DOM Elements
 const statusIndicator = document.getElementById('statusIndicator');
@@ -19,70 +30,95 @@ document.addEventListener('DOMContentLoaded', () => {
   initSupabase();
 });
 
-// 1. Inisialisasi Supabase Client
+// 1. Inisialisasi Supabase Client + sesi login
 function initSupabase() {
-  const localUrl = localStorage.getItem('qd_supabase_url');
-  const localKey = localStorage.getItem('qd_supabase_key');
-
-  const url = localUrl || window.DEFAULT_CONFIG?.supabaseUrl;
-  const key = localKey || window.DEFAULT_CONFIG?.supabaseAnonKey;
-
-  if (!url || !key) {
-    statusText.textContent = 'Klik ⚙️ untuk atur Supabase';
-    statusIndicator.classList.remove('connected');
-    return;
-  }
+  // Kredensial lama dari menu ⚙️ tidak dipakai lagi
+  localStorage.removeItem('qd_supabase_url');
+  localStorage.removeItem('qd_supabase_key');
 
   try {
-    supabaseClient = window.supabase.createClient(url, key);
-    statusIndicator.classList.add('connected');
-    statusText.textContent = '⚡ Supabase Realtime Aktif';
-
-    fetchDrops();
-    subscribeRealtime();
+    supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      auth: { persistSession: true, autoRefreshToken: true }
+    });
   } catch (err) {
     console.error('Error init Supabase:', err);
-    statusText.textContent = 'Koneksi gagal';
-    statusIndicator.classList.remove('connected');
+    setStatus(false, 'Koneksi gagal');
     showToast('Gagal koneksi ke Supabase: ' + err.message, 'error');
-  }
-}
-
-// Settings Modal
-function openSettings() {
-  const modal = document.getElementById('settingsModal');
-  const currentUrl = localStorage.getItem('qd_supabase_url') || (window.DEFAULT_CONFIG?.supabaseUrl || '');
-  const currentKey = localStorage.getItem('qd_supabase_key') || (window.DEFAULT_CONFIG?.supabaseAnonKey || '');
-
-  document.getElementById('supabaseUrlInput').value = currentUrl;
-  document.getElementById('supabaseKeyInput').value = currentKey;
-  if (modal) modal.classList.add('open');
-}
-
-function closeSettings() {
-  const modal = document.getElementById('settingsModal');
-  if (modal) modal.classList.remove('open');
-}
-
-function saveSettings() {
-  const url = document.getElementById('supabaseUrlInput').value.trim();
-  const key = document.getElementById('supabaseKeyInput').value.trim();
-
-  if (!url || !key) {
-    showToast('URL dan Key wajib diisi!', 'error');
     return;
   }
 
-  localStorage.setItem('qd_supabase_url', url);
-  localStorage.setItem('qd_supabase_key', key);
-  closeSettings();
-  showToast('Pengaturan disimpan! Menghubungkan...', 'success');
-  initSupabase();
+  let authResolved = false;
+  supabaseClient.auth.onAuthStateChange((event, session) => {
+    const user = session?.user || null;
+    // Refresh token dengan pengguna yang sama: tidak perlu muat ulang
+    if (authResolved && (user?.id || null) === (currentUser?.id || null)) return;
+    authResolved = true;
+    currentUser = user;
+    // Callback onAuthStateChange tidak boleh menunggu panggilan Supabase lain
+    setTimeout(() => (user ? onSignedIn() : onSignedOut()), 0);
+  });
+}
+
+function setStatus(connected, text) {
+  statusIndicator.classList.toggle('connected', connected);
+  statusText.textContent = text;
+}
+
+function onSignedIn() {
+  document.body.classList.remove('locked');
+  document.getElementById('loginOverlay').classList.remove('open');
+  document.getElementById('accountEmail').textContent = currentUser.email || '';
+  setStatus(true, '⚡ Supabase Realtime Aktif');
+  fetchDrops();
+  subscribeRealtime();
+}
+
+function onSignedOut() {
+  if (realtimeChannel) {
+    supabaseClient.removeChannel(realtimeChannel);
+    realtimeChannel = null;
+  }
+  signedUrlCache.clear();
+  allDropsCache = [];
+  streamList.innerHTML = '';
+  resetFileInput();
+  document.getElementById('dropText').value = '';
+  document.body.classList.add('locked');
+  document.getElementById('loginOverlay').classList.add('open');
+  setStatus(false, 'Masuk untuk mulai');
+  setTimeout(() => document.getElementById('loginEmail').focus(), 50);
+}
+
+async function signIn(event) {
+  event.preventDefault();
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  const errorEl = document.getElementById('loginError');
+  const btn = document.getElementById('loginBtn');
+  errorEl.textContent = '';
+  if (!email || !password) {
+    errorEl.textContent = 'Email dan password wajib diisi.';
+    return;
+  }
+  btn.disabled = true;
+  btn.textContent = 'Memeriksa...';
+  const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
+  btn.disabled = false;
+  btn.textContent = 'Masuk';
+  if (error) {
+    errorEl.textContent = error.message === 'Invalid login credentials' ? 'Email atau password salah.' : error.message;
+    return;
+  }
+  document.getElementById('loginPassword').value = '';
+}
+
+async function signOut() {
+  await supabaseClient.auth.signOut();
 }
 
 // 2. Fetch drops list dari Supabase
 async function fetchDrops() {
-  if (!supabaseClient) return;
+  if (!supabaseClient || !currentUser) return;
 
   try {
     const { data, error } = await supabaseClient
@@ -97,6 +133,7 @@ async function fetchDrops() {
       return;
     }
 
+    await ensureSignedUrls(data);
     renderDrops(data);
   } catch (err) {
     console.error('Fetch error:', err);
@@ -105,11 +142,13 @@ async function fetchDrops() {
 
 // 3. Supabase Realtime Subscription (WebSocket 0.1s instant sync)
 function subscribeRealtime() {
-  if (!supabaseClient) return;
+  if (!supabaseClient || realtimeChannel) return;
 
-  supabaseClient
-    .channel('public:drops')
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'drops' }, payload => {
+  realtimeChannel = supabaseClient
+    .channel('drops-' + currentUser.id)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'drops' }, async payload => {
+      if (document.getElementById(`drop-${payload.new.id}`)) return; // sudah tampil
+      await ensureSignedUrls([payload.new]);
       prependDropItem(payload.new);
       showToast('⚡ Drop baru diterima!', 'success');
     })
@@ -121,11 +160,76 @@ function subscribeRealtime() {
       checkEmptyState();
     })
     .subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        statusIndicator.classList.add('connected');
-        statusText.textContent = '⚡ Realtime Terhubung';
-      }
+      if (status === 'SUBSCRIBED') setStatus(true, '⚡ Realtime Terhubung');
+      else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') setStatus(false, 'Realtime terputus — klik Sync');
     });
+}
+
+// Bucket privat: berkas dibuka lewat signed URL (berlaku 1 jam)
+function storagePathOf(item) {
+  if (item.file_path) return item.file_path;
+  if (item.file_url && item.file_url.includes('/drop-files/')) return decodeURIComponent(item.file_url.split('/drop-files/')[1]);
+  return null;
+}
+
+async function ensureSignedUrls(items) {
+  const now = Date.now();
+  const missing = [...new Set((items || []).map(storagePathOf).filter(Boolean))]
+    .filter(path => !(signedUrlCache.get(path)?.expiresAt > now + 60_000));
+  if (missing.length === 0) return;
+  const { data, error } = await supabaseClient.storage.from(BUCKET).createSignedUrls(missing, SIGNED_URL_TTL);
+  if (error) {
+    console.warn('Signed URL error:', error.message);
+    return;
+  }
+  for (const entry of data || []) {
+    if (entry.signedUrl) signedUrlCache.set(entry.path, { url: entry.signedUrl, expiresAt: now + SIGNED_URL_TTL * 1000 });
+  }
+}
+
+function fileUrlOf(item) {
+  const path = storagePathOf(item);
+  return (path && signedUrlCache.get(path)?.url) || '';
+}
+
+async function openDropFile(id, download) {
+  const item = allDropsCache.find(i => i.id === id);
+  const path = item && storagePathOf(item);
+  if (!path) return;
+
+  if (download) {
+    // Unduh sebagai blob: tanpa popup (Safari iOS memblokir window.open setelah await)
+    try {
+      const { data: blob, error } = await supabaseClient.storage.from(BUCKET).download(path);
+      if (error) throw error;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.file_name || path.split('/').pop();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      showToast('Gagal mengunduh: ' + (err?.message || 'tidak ditemukan'), 'error');
+    }
+    return;
+  }
+
+  // Lihat di tab baru: window.open harus terjadi langsung di klik, jadi pakai signed URL yang masih berlaku
+  const cached = signedUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now() + 30_000) {
+    window.open(cached.url, '_blank', 'noopener');
+    return;
+  }
+  const tab = window.open('', '_blank');
+  await ensureSignedUrls([item]);
+  const url = signedUrlCache.get(path)?.url;
+  if (tab && url) tab.location.href = url;
+  else {
+    if (tab) tab.close();
+    showToast('Gagal membuka berkas', 'error');
+  }
 }
 
 // 4. Render drops & Storage Meter
@@ -205,6 +309,11 @@ function prependDropItem(item) {
   updateStorageUsage(allDropsCache);
 }
 
+// Drop yang baru dikirim dari perangkat ini langsung tampil, tanpa menunggu realtime
+function showOwnDrop(item) {
+  if (item && !document.getElementById(`drop-${item.id}`)) prependDropItem(item);
+}
+
 function checkEmptyState() {
   if (streamList.children.length === 0) {
     emptyState.style.display = 'flex';
@@ -235,17 +344,17 @@ function createDropElement(item) {
     typeBadge = `<span>🖼️ Gambar</span>`;
     contentHtml = `
       <div class="item-image-wrapper">
-        <img src="${item.file_url}" id="img-${item.id}" alt="Dropped Image" loading="lazy" onclick="window.open('${item.file_url}', '_blank')">
+        <img src="${escapeHtml(fileUrlOf(item))}" id="img-${item.id}" alt="${escapeHtml(item.file_name || 'Gambar')}" loading="lazy" onclick="openDropFile('${item.id}', false)">
       </div>
       ${item.content ? `<div class="item-text-body" style="border-left-color: var(--success);">${escapeHtml(item.content)}</div>` : ''}
     `;
     copyActionBtn = `
-      <button class="action-btn" onclick="copyImageToClipboard('${item.file_url}', this)" title="Copy image langsung ke clipboard">
+      <button class="action-btn" onclick="copyImageToClipboard('${item.id}', this)" title="Copy image langsung ke clipboard">
         📸 <span>Copy Image</span>
       </button>
-      <a href="${item.file_url}" target="_blank" download="${item.file_name || 'image.png'}" class="action-btn" style="text-decoration:none;">
+      <button class="action-btn" onclick="openDropFile('${item.id}', true)" title="Download">
         💾 <span>Download</span>
-      </a>
+      </button>
     `;
   } else if (item.type === 'file') {
     typeBadge = `<span>📁 File</span>`;
@@ -260,9 +369,9 @@ function createDropElement(item) {
       </div>
     `;
     copyActionBtn = `
-      <a href="${item.file_url}" target="_blank" download="${item.file_name || 'download'}" class="action-btn" style="text-decoration:none;">
+      <button class="action-btn" onclick="openDropFile('${item.id}', true)" title="Download">
         ⬇️ <span>Download</span>
-      </a>
+      </button>
     `;
   }
 
@@ -271,7 +380,7 @@ function createDropElement(item) {
       <div class="item-badge">${typeBadge} • ${timeAgo}</div>
       <div class="item-actions">
         ${copyActionBtn}
-        <button class="action-btn btn-delete" onclick="deleteDrop('${item.id}', '${item.file_url || ''}')" title="Hapus">
+        <button class="action-btn btn-delete" onclick="deleteDrop('${item.id}')" title="Hapus">
           🗑️
         </button>
       </div>
@@ -303,13 +412,17 @@ async function copyTextToClipboard(id) {
 }
 
 // 6. 1-Click Copy Image langsung ke OS Clipboard
-async function copyImageToClipboard(imageUrl, btnElement) {
+async function copyImageToClipboard(id, btnElement) {
   const originalText = btnElement ? btnElement.innerHTML : '';
   if (btnElement) btnElement.innerHTML = '⏳ <span>Copying...</span>';
 
   try {
-    const res = await fetch(imageUrl);
-    const blob = await res.blob();
+    const item = allDropsCache.find(i => i.id === id);
+    const path = item && storagePathOf(item);
+    if (!path) throw new Error('Gambar tidak ditemukan');
+    const { data: blob, error } = await supabaseClient.storage.from(BUCKET).download(path);
+    if (error) throw error;
+    if (!blob) throw new Error('Gambar kosong');
 
     let pngBlob = blob;
     if (blob.type !== 'image/png') {
@@ -351,8 +464,8 @@ function convertImageToPngBlob(blob) {
 
 // 7. Send Drop (Text / Multi-Files / Multi-Images)
 async function sendDrop() {
-  if (!supabaseClient) {
-    showToast('Supabase belum terhubung', 'error');
+  if (!supabaseClient || !currentUser) {
+    showToast('Masuk dulu untuk mengirim', 'error');
     return;
   }
 
@@ -369,16 +482,24 @@ async function sendDrop() {
         return;
       }
 
-      const { error } = await supabaseClient.from('drops').insert([
-        { type: 'text', content: text }
-      ]);
+      const { data: inserted, error } = await supabaseClient.from('drops')
+        .insert([{ type: 'text', content: text }])
+        .select()
+        .single();
 
       if (error) throw error;
+      showOwnDrop(inserted);
       textInput.value = '';
       showToast('🚀 Teks terkirim!', 'success');
     } else {
       if (!selectedFiles || selectedFiles.length === 0) {
         showToast('Pilih foto / file terlebih dahulu', 'error');
+        return;
+      }
+
+      const tooBig = selectedFiles.filter(f => f.size > MAX_FILE_BYTES);
+      if (tooBig.length > 0) {
+        showToast(`Maks 50 MB per berkas: ${tooBig.map(f => f.name).join(', ')}`, 'error');
         return;
       }
 
@@ -393,13 +514,14 @@ async function sendDrop() {
         const isImg = file.type.startsWith('image/');
         const fileExt = file.name.split('.').pop() || 'dat';
         const fileName = `${Date.now()}_${Math.random().toString(36).substring(2, 8)}.${fileExt}`;
-        const filePath = `uploads/${fileName}`;
+        // Folder pertama = id pemilik (diwajibkan policy storage)
+        const filePath = `${currentUser.id}/${fileName}`;
 
-        // Upload ke Supabase Storage Bucket 'drop-files'
         const { error: uploadErr } = await supabaseClient.storage
-          .from('drop-files')
+          .from(BUCKET)
           .upload(filePath, file, {
             cacheControl: '3600',
+            contentType: file.type || 'application/octet-stream',
             upsert: false
           });
 
@@ -408,25 +530,24 @@ async function sendDrop() {
           throw uploadErr;
         }
 
-        // Ambil Public URL
-        const { data: publicUrlData } = supabaseClient.storage
-          .from('drop-files')
-          .getPublicUrl(filePath);
-
-        const fileUrl = publicUrlData.publicUrl;
-
-        // Simpan metadata ke tabel drops
-        const { error: insertErr } = await supabaseClient.from('drops').insert([
+        // Simpan metadata ke tabel drops (owner_id diisi otomatis = auth.uid())
+        const { data: inserted, error: insertErr } = await supabaseClient.from('drops').insert([
           {
             type: isImg ? 'image' : 'file',
-            file_url: fileUrl,
+            file_path: filePath,
             file_name: file.name,
             file_size: file.size,
             content: ''
           }
-        ]);
+        ]).select().single();
 
-        if (insertErr) throw insertErr;
+        if (insertErr) {
+          // Jangan tinggalkan berkas yatim di storage
+          await supabaseClient.storage.from(BUCKET).remove([filePath]);
+          throw insertErr;
+        }
+        await ensureSignedUrls([inserted]);
+        showOwnDrop(inserted);
         successCount++;
       }
 
@@ -446,7 +567,7 @@ async function sendDrop() {
 let pendingDeletions = new Map(); // id -> { timeoutId, item, element }
 let pendingClearAll = null; // { timeoutId, items }
 
-function deleteDrop(id, fileUrl) {
+function deleteDrop(id) {
   if (!supabaseClient) return;
 
   // Cari item di cache
@@ -471,14 +592,13 @@ function deleteDrop(id, fileUrl) {
       const { error } = await supabaseClient.from('drops').delete().eq('id', id);
       if (error) throw error;
 
-      if (fileUrl && fileUrl.includes('/drop-files/')) {
-        const path = fileUrl.split('/drop-files/')[1];
-        if (path) {
-          await supabaseClient.storage.from('drop-files').remove([decodeURIComponent(path)]);
-        }
-      }
+      const path = storagePathOf(item);
+      if (path) await supabaseClient.storage.from(BUCKET).remove([path]);
     } catch (err) {
       console.error('Permanent delete error:', err);
+      if (el) el.style.display = 'flex';
+      fetchDrops();
+      showToast('Gagal menghapus: ' + err.message, 'error');
     }
   }, 5000);
 
@@ -520,20 +640,20 @@ function clearAllDrops() {
   const timeoutId = setTimeout(async () => {
     pendingClearAll = null;
     try {
-      const { error } = await supabaseClient.from('drops').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+      // Hapus tepat item yang tadi tampil — bukan "semua baris", agar drop yang baru
+      // masuk dari perangkat lain selama 5 detik itu tidak ikut terhapus
+      const ids = savedDrops.map(item => item.id);
+      const { error } = await supabaseClient.from('drops').delete().in('id', ids);
       if (error) throw error;
 
-      // Hapus file di storage juga
-      const filePaths = savedDrops
-        .filter(item => item.file_url && item.file_url.includes('/drop-files/'))
-        .map(item => decodeURIComponent(item.file_url.split('/drop-files/')[1]))
-        .filter(Boolean);
-
+      const filePaths = savedDrops.map(storagePathOf).filter(Boolean);
       if (filePaths.length > 0) {
-        await supabaseClient.storage.from('drop-files').remove(filePaths);
+        await supabaseClient.storage.from(BUCKET).remove(filePaths);
       }
     } catch (err) {
       console.error('Permanent clear error:', err);
+      fetchDrops();
+      showToast('Gagal membersihkan: ' + err.message, 'error');
     }
   }, 5000);
 
@@ -555,6 +675,7 @@ function clearAllDrops() {
 // 9. Global Paste Event (Bisa langsung Cmd+V di web)
 function setupGlobalPasteHandler() {
   window.addEventListener('paste', async (e) => {
+    if (!currentUser) return;
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return;
 
     const items = e.clipboardData.items;

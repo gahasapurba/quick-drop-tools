@@ -7,9 +7,9 @@
   <meta name="description" content="Kirim teks, copy gambar, dan transfer file instan antar device beda jaringan via Supabase Realtime">
   <link rel="stylesheet" href="style.css">
   <!-- Supabase JS Client v2 CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 </head>
-<body>
+<body class="locked">
 
   <div class="app-container">
     <!-- Header -->
@@ -20,13 +20,14 @@
           <h1 class="brand-title">QuickDrop</h1>
           <div class="brand-tag">
             <span class="status-dot" id="statusIndicator"></span>
-            <span id="statusText">Menghubungkan ke Supabase...</span>
+            <span id="statusText">Memeriksa sesi...</span>
+            <span class="account-email" id="accountEmail"></span>
           </div>
         </div>
       </div>
       <div class="header-actions">
         <button class="action-btn" onclick="fetchDrops()" title="Refresh">🔄 <span>Sync</span></button>
-        <button class="icon-btn" onclick="openSettings()" title="Pengaturan Kredensial Supabase">⚙️</button>
+        <button class="action-btn" onclick="signOut()" title="Keluar dari QuickDrop di perangkat ini">🚪 <span>Keluar</span></button>
       </div>
     </header>
 
@@ -110,39 +111,38 @@
     </div>
   </div>
 
-  <!-- Modal Pengaturan Supabase -->
-  <div class="modal-overlay" id="settingsModal">
-    <div class="modal-card">
+  <!-- Login pemilik (Supabase Auth) -->
+  <div class="modal-overlay" id="loginOverlay" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <form class="modal-card" onsubmit="signIn(event)" novalidate>
       <div class="modal-header">
-        <h2 class="modal-title">⚙️ Konfigurasi Supabase</h2>
-        <button class="icon-btn" onclick="closeSettings()" style="width: 28px; height: 28px;">✕</button>
+        <h2 class="modal-title" id="loginTitle">🔒 Masuk ke QuickDrop</h2>
       </div>
       <p style="font-size: 0.82rem; color: var(--text-muted); line-height: 1.5;">
-        Kredensial disimpan aman di <b>localStorage browser Anda</b> (tidak akan tersimpan ke GitHub / server).
+        Drop hanya bisa dibuka pemilik akun. Sesi tersimpan di perangkat ini sampai kamu menekan <b>Keluar</b>.
       </p>
 
       <div class="form-group">
-        <label for="supabaseUrlInput">Project URL</label>
-        <input type="text" id="supabaseUrlInput" class="form-input" placeholder="https://xxxxxx.supabase.co">
+        <label for="loginEmail">Email</label>
+        <input type="email" id="loginEmail" class="form-input" autocomplete="username" required>
       </div>
 
       <div class="form-group">
-        <label for="supabaseKeyInput">Anon / Public API Key</label>
-        <input type="password" id="supabaseKeyInput" class="form-input" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6...">
+        <label for="loginPassword">Password</label>
+        <input type="password" id="loginPassword" class="form-input" autocomplete="current-password" required>
       </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.5rem;">
-        <button class="action-btn" onclick="closeSettings()">Batal</button>
-        <button class="btn-primary" onclick="saveSettings()">Simpan & Hubungkan</button>
+      <p class="login-error" id="loginError" role="alert"></p>
+
+      <div style="display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.25rem;">
+        <button type="submit" class="btn-primary" id="loginBtn">Masuk</button>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
   <!-- Scripts -->
-  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

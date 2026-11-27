@@ -5,3 +5,41 @@
     X-XSS-Protection = "1; mode=block"
     X-Content-Type-Options = "nosniff"
     Referrer-Policy = "strict-origin-when-cross-origin"
+
+# Situs dipublikasikan dari root repo: hanya index.html, app.js, style.css yang perlu disajikan.
+# Berkas lain (skrip backup, uji, migration, dokumen) tidak perlu terbuka di web.
+[[redirects]]
+  from = "/scripts/*"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/e2e/*"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/supabase/*"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/docs/*"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/server.js"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/start.sh"
+  to = "/404"
+  status = 404
+  force = true
+[[redirects]]
+  from = "/supabase_schema.sql"
+  to = "/404"
+  status = 404
+  force = true
