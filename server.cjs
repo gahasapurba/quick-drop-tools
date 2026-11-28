@@ -24,9 +24,24 @@ if (!fs.existsSync(path.join(DIST, 'index.html'))) {
   process.exit(1);
 }
 
+// Header produksi (netlify.toml, blok for = "/*") ikut dikirim agar uji lokal sama dengan Netlify — termasuk CSP
+function productionHeaders() {
+  try {
+    const toml = fs.readFileSync(path.join(__dirname, 'netlify.toml'), 'utf8');
+    const block = toml.split('[[headers]]').find((b) => /for\s*=\s*"\/\*"/.test(b)) || '';
+    const headers = {};
+    for (const m of block.matchAll(/^\s*([A-Za-z-]+)\s*=\s*"(.*)"\s*$/gm)) if (m[1] !== 'for') headers[m[1]] = m[2];
+    return headers;
+  } catch {
+    return {};
+  }
+}
+const PROD_HEADERS = productionHeaders();
+
 function send(res, status, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(status, {
+    ...PROD_HEADERS,
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Cache-Control': filePath.includes(`${path.sep}assets${path.sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache',
     'X-Content-Type-Options': 'nosniff'

@@ -111,8 +111,21 @@ async function menu(page, c, item) {
 async function toast(page, re, timeout = 6000) {
   await page.locator('[data-testid="toast"]', { hasText: re }).first().waitFor({ timeout });
 }
+// axe-core mengambil stylesheet lintas-origin (fetch) untuk sebagian aturan; CSP aplikasi memblokirnya.
+// Pesan CSP selama audit berasal dari alat uji, bukan aplikasi, jadi tidak dihitung di L04.
+let auditing = false;
 async function axe(page) {
-  await page.addScriptTag({ content: AXE });
+  auditing = true;
+  try {
+    return await runAxe(page);
+  } finally {
+    await sleep(300);
+    auditing = false;
+  }
+}
+async function runAxe(page) {
+  // page.evaluate tidak terkena CSP halaman (addScriptTag inline diblokir oleh script-src 'self')
+  if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.evaluate(AXE);
   return page.evaluate(async () => {
     // eslint-disable-next-line no-undef
     const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
@@ -170,12 +183,14 @@ const CASES = [
     } },
   { id: 'A09', area: 'Keamanan', title: 'Pendaftaran akun publik ditutup', expected: 'Signup ditolak',
     run: async () => { const r = await fetch(`${SUPA}/auth/v1/signup`, { method: 'POST', headers: { apikey: ANON, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: `uji-otomatis-${Date.now()}@example.com`, password: 'UjiOtomatis12345' }) }); ok(!r.ok, `HTTP ${r.status}`); return `HTTP ${r.status}`; } },
-  { id: 'A10', area: 'Keamanan', title: 'Header keamanan & berkas non-aplikasi tidak terbuka di web', expected: 'X-Frame-Options DENY, nosniff; /.env & skrip 404',
+  { id: 'A10', area: 'Keamanan', title: 'Header keamanan (CSP ketat, X-Frame-Options, nosniff) & berkas non-aplikasi tidak terbuka di web', expected: "CSP script-src 'self', frame-ancestors 'none'; DENY; nosniff; /.env & skrip 404",
     run: async () => {
-      if (!BASE_URL.startsWith('https://')) return 'diperiksa di produksi (header Netlify)'; // server lokal bukan Netlify
-      const r = await fetch(BASE_URL); const xfo = r.headers.get('x-frame-options'); const nos = r.headers.get('x-content-type-options');
-      const env404 = (await fetch(`${BASE_URL}/.env`)).status; const sc = (await fetch(`${BASE_URL}/scripts/backup-db.cjs`)).status;
-      ok(xfo === 'DENY' && nos === 'nosniff' && env404 === 404 && sc === 404, `xfo=${xfo} nosniff=${nos} .env=${env404} skrip=${sc}`);
+      const r = await fetch(BASE_URL); const xfo = r.headers.get('x-frame-options'); const nos = r.headers.get('x-content-type-options'); const csp = r.headers.get('content-security-policy') || '';
+      // Netlify: 404; server lokal: fallback index.html. Yang penting isi berkas tidak pernah tersaji.
+      const leak = async (path) => { const x = await fetch(`${BASE_URL}${path}`); const t = await x.text(); return x.status === 200 && !t.includes('<div id="root">'); };
+      const envLeak = await leak('/.env'); const scLeak = await leak('/scripts/backup-db.cjs'); const srcLeak = await leak('/src/lib/supabase.ts');
+      ok(xfo === 'DENY' && nos === 'nosniff' && !envLeak && !scLeak && !srcLeak, `xfo=${xfo} nosniff=${nos} bocor: .env=${envLeak} skrip=${scLeak} src=${srcLeak}`);
+      ok(csp.includes("script-src 'self'") && !csp.includes('unsafe-inline') && !csp.includes('unsafe-eval') && csp.includes("frame-ancestors 'none'"), `CSP: ${csp.slice(0, 120)}`);
     } },
 
   // B. Kirim teks
@@ -359,7 +374,9 @@ const CASES = [
     run: async ({ page }) => { ok((await page.locator('meta[name="robots"]').getAttribute('content')).includes('noindex'), 'tanpa noindex'); } },
   { id: 'L02', area: 'Lain-lain', title: 'Install sebagai aplikasi (PWA) / offline', expected: '—', na: 'Fitur PWA belum ada di QuickDrop' },
   { id: 'L03', area: 'Lain-lain', title: 'Tanpa error JavaScript selama seluruh uji', expected: '0 pageerror',
-    run: async ({ errors }) => { ok(errors.length === 0, errors.slice(0, 3).join(' | ')); } }
+    run: async ({ errors }) => { ok(errors.length === 0, errors.slice(0, 3).join(' | ')); } },
+  { id: 'L04', area: 'Keamanan', title: 'Tanpa pelanggaran Content-Security-Policy selama seluruh uji', expected: '0 pesan CSP di console',
+    run: async ({ csp }) => { ok(csp.length === 0, csp.slice(0, 3).join(' | ')); return 'CSP aktif, 0 pelanggaran'; } }
 ];
 
 // ---------------------------------------------------------------- runner
@@ -390,7 +407,10 @@ async function main() {
       await ctx.addInitScript((t) => { if (!sessionStorage.getItem('qd_init')) { localStorage.removeItem('qd_theme_choice'); sessionStorage.setItem('qd_init', '1'); } }, m.theme);
       const page = await ctx.newPage();
       const errors = [];
+      const csp = [];
       page.on('pageerror', (e) => errors.push(e.message));
+      let current = '-';
+      page.on('console', (msg) => { if (!auditing && /Content Security Policy/i.test(msg.text())) csp.push(`[${current}] ${msg.text().slice(0, 160)}`); });
       const extra = [];
       const fresh = async () => { const c = await browser.newContext({ ...m.opts, colorScheme: m.theme }); extra.push(c); return c.newPage(); };
       const st = {};
@@ -400,12 +420,13 @@ async function main() {
       for (const c of CASES) {
         if (ONLY && !ONLY.has(c.id)) continue;
         const row = { matrix: m.name, id: c.id, area: c.area, title: c.title, expected: c.expected };
+        current = c.id;
         if (c.manual) Object.assign(row, { status: 'Manual', note: c.manual });
         else if (c.na) Object.assign(row, { status: 'N/A', note: c.na });
         else {
           const t0 = Date.now();
           try {
-            const note = await Promise.race([c.run({ page, ctx, m, mark, st, api, uid: owner.uid, fresh, errors }), sleep(90_000).then(() => { throw new Error('timeout 90 dtk'); })]);
+            const note = await Promise.race([c.run({ page, ctx, m, mark, st, api, uid: owner.uid, fresh, errors, csp }), sleep(90_000).then(() => { throw new Error('timeout 90 dtk'); })]);
             Object.assign(row, { status: 'PASS', note: note || c.note || '' });
             pass++;
           } catch (err) {

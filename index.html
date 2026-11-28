@@ -11,15 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <script>
-    // Pasang tema sebelum render agar tidak berkedip (sama dengan src/lib/theme.ts)
-    (function () {
-      var t = null;
-      try { t = localStorage.getItem('qd_theme_choice'); } catch (e) {}
-      if (t !== 'light' && t !== 'dark') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      document.documentElement.dataset.theme = t;
-    })();
-  </script>
+  <script src="/theme-init.js"></script>
 </head>
 <body>
   <div id="root"></div>

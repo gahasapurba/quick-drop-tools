@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum status perombakan QuickDrop agar pekerjaan bisa dilanjutkan dari perangkat lain (atau sesi AI baru) tanpa kehilangan konteks. **Tidak berisi rahasia**; kredensial disimpan di `.env` lokal (tidak ikut Git).
 
-Terakhir diperbarui: 28 November 2026 (Fase 0–5 selesai).
+Terakhir diperbarui: 28 November 2026 (Fase 0–6 selesai; rilis v2.0.0).
 
 ---
 
@@ -13,7 +13,7 @@ Terakhir diperbarui: 28 November 2026 (Fase 0–5 selesai).
 3. `npm install`, lalu `npm run build` (typecheck + build) dan `npm test` (unit).
 4. Jalankan lokal: `npm run dev` (http://localhost:5173) atau `npm start` / `./start.sh` (sajikan `dist/` di http://localhost:3333; hanya berkas di `dist/`).
 5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser). Audit visual + aksesibilitas 4 matriks: `node e2e/visual.mjs` (tangkapan layar ke `e2e/out/`, diabaikan Git).
-6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **10. Langkah berikutnya**.
+6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **11. Pemeliharaan**.
 
 ---
 
@@ -126,8 +126,17 @@ Dipilih pemilik: pin, kedaluwarsa otomatis (masa simpan **bisa diatur di aplikas
   - **D02**: Salin gambar gagal di Chrome untuk PNG tidak standar (decoder clipboard menolak CRC rusak). Kini gambar selalu di-encode ulang lewat canvas (EXIF ikut terbuang).
 - Manual (perangkat nyata, oleh pemilik): C11 tombol Foto (kamera/galeri iPhone), D03 Salin gambar di Safari iOS, J06 purge terjadwal pertama (cek tab Actions setelah 02.30 WIB), K07 laptop kantor. N/A: L02 PWA (belum ada).
 
-## 10. Langkah berikutnya
+## 10. Fase 6 — Rilis ✅ SELESAI (28 Nov 2026)
 
-### Fase 6 — Rilis
-- Berkas `LICENSE` (README menautkan MIT, `package.json` belum menyebut lisensi — pilih satu), Content-Security-Policy di `netlify.toml` (diuji dulu: Supabase https+wss, Google Fonts, blob: untuk pratinjau), rapikan README.
-- Selesaikan kasus Manual Fase 5 di perangkat nyata.
+- **Lisensi MIT** (`LICENSE`, © 2026 Gahasa Purba; `package.json` `license`/`author`/`repository`), sesuai README.
+- **Content-Security-Policy ketat** di `netlify.toml`: `default-src 'self'; script-src 'self'` (tanpa `unsafe-inline`/`unsafe-eval`), gaya dari situs + Google Fonts, gambar dari situs/`blob:`/`data:`/Supabase, koneksi hanya ke Supabase (https + wss), `frame-ancestors 'none'`, `object-src 'none'`. Skrip pemasang tema dipindah dari inline ke `public/theme-init.js` agar tidak perlu hash. Bila domain Supabase berganti, ubah CSP juga.
+- `server.cjs` mengirim header produksi dari `netlify.toml` (blok `/*`), jadi uji lokal memakai CSP yang sama.
+- Checklist kini **69 kasus**: A10 juga memeriksa CSP; **L04** = tidak ada pelanggaran CSP selama seluruh uji. Pesan CSP selama audit axe tidak dihitung (axe mengambil stylesheet lintas-origin lewat fetch — perilaku alat uji, bukan aplikasi); axe disuntikkan lewat `page.evaluate` karena skrip inline diblokir CSP.
+- README ditulis ulang (fitur, keamanan, teknologi, struktur, setup, pengujian, cara pakai).
+- Rilis GitHub **v2.0.0** (tag di `main`).
+
+## 11. Pemeliharaan
+
+- Kasus Manual dari Fase 5 diuji pemilik di perangkat nyata: tombol Foto (iPhone), Salin gambar di Safari iOS, purge terjadwal pertama (tab Actions setelah 02.30 WIB), laptop kantor.
+- Setiap perubahan: `npm test`, `npm run build`, checklist minimal satu matriks ke produksi; migration baru = perubahan produksi saat push (uji dulu dalam `BEGIN … ROLLBACK`), lalu `npm run types:db`.
+- Bila Netlify sempat terkena batas pemakaian, deploy tidak berjalan ulang sendiri: push commit kosong atau "Trigger deploy".
