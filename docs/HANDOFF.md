@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum status perombakan QuickDrop agar pekerjaan bisa dilanjutkan dari perangkat lain (atau sesi AI baru) tanpa kehilangan konteks. **Tidak berisi rahasia**; kredensial disimpan di `.env` lokal (tidak ikut Git).
 
-Terakhir diperbarui: 28 November 2026 (Fase 0–4 selesai).
+Terakhir diperbarui: 28 November 2026 (Fase 0–5 selesai).
 
 ---
 
@@ -13,7 +13,7 @@ Terakhir diperbarui: 28 November 2026 (Fase 0–4 selesai).
 3. `npm install`, lalu `npm run build` (typecheck + build) dan `npm test` (unit).
 4. Jalankan lokal: `npm run dev` (http://localhost:5173) atau `npm start` / `./start.sh` (sajikan `dist/` di http://localhost:3333; hanya berkas di `dist/`).
 5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser). Audit visual + aksesibilitas 4 matriks: `node e2e/visual.mjs` (tangkapan layar ke `e2e/out/`, diabaikan Git).
-6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **9. Langkah berikutnya**.
+6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **10. Langkah berikutnya**.
 
 ---
 
@@ -116,10 +116,18 @@ Dipilih pemilik: pin, kedaluwarsa otomatis (masa simpan **bisa diatur di aplikas
   - Cache: pin/lepas memindahkan kartu langsung antara Disematkan & riwayat (urut waktu, `insertIntoFeed`) tanpa refetch; gema realtime UPDATE dari aksi sendiri diabaikan (dulu kartu dipasang ulang dan menu yang sedang dibuka tertutup — ditemukan e2e di produksi).
 - Uji: `npm test` 76 (label perangkat, sisa hari, seleksi purge, penyisipan cache); `npm run test:e2e` 30 (+7 `CHECK_RLS`) termasuk sematkan, edit + realtime di perangkat kedua, cari + filter, muat lebih banyak (41 drop uji), masa simpan + peringatan, purge dry-run — pengaturan dikembalikan & data uji dihapus di `finally`; `node e2e/visual.mjs` kini juga menu, dialog edit, dialog pengaturan — 4 matriks, axe 0 pelanggaran.
 
-## 9. Langkah berikutnya
+## 9. Fase 5 — Uji Master Checklist ✅ SELESAI (28 Nov 2026)
 
-### Fase 5 — Uji Master Checklist
-- Susun checklist kasus uji QuickDrop × 4 matriks (Web/Mobile × Terang/Gelap, iPhone 17 Pro Max), hasil di Google Sheet (Hasil Uji + Ringkasan), runner di `e2e/`; kasus perangkat nyata (kamera/galeri iPhone, Salin gambar di Safari, laptop kantor) ditandai Manual.
+- Runner `e2e/checklist.mjs`: **68 kasus** di 12 area (autentikasi, keamanan, kirim teks, lampiran, salin, hapus, sematkan, edit, cari & filter, realtime, penyimpanan & kedaluwarsa, tampilan) × 4 matriks: Web Light/Dark (1366×900) dan Mobile Light/Dark (iPhone 17 Pro Max 440×956 @3×). Jalankan: `BASE_URL=https://quick-drop-gahasa.netlify.app MATRIX=web-light node e2e/checklist.mjs` (`ONLY=A01,B03` untuk sebagian, `HEADED=1` untuk menonton). Hasil JSON di `e2e/checklist-out/` (diabaikan Git).
+- Aturan data produksi: hanya drop bertanda "UJI OTOMATIS"/`uji-otomatis*` yang dibuat & dihapus; "Bersihkan" dan purge nyata dilewati bila ada drop asli tak tersemat; pengaturan masa simpan dikembalikan; jumlah drop/berkas/tersemat dibandingkan awal-akhir. Tangkapan layar kasus FAIL memburamkan drop asli & email.
+- **Hasil akhir (produksi, commit `fc4bc62`)**: tiap matriks **63 PASS, 0 FAIL, 4 Manual, 1 N/A** (total 252 PASS dari 272 eksekusi; 100% kasus otomatis lulus). Data produksi kembali ke baseline (2 drop tersemat, 1 berkas). Hasil di Google Sheet milik pemilik: **"Master Checklist QuickDrop (Hasil Uji 28 Nov 2026)"** (tab Ringkasan berformula + Hasil Uji).
+- Bug aplikasi yang ditemukan & diperbaiki di putaran ini:
+  - **H06**: event realtime yang datang terlambat (mis. insert massal) disisipkan di atas riwayat tanpa melihat tanggal, dan halaman pertama yang membengkak menghilangkan "Muat lebih banyak". Kini halaman feed `{ rows, cursor, hasMore }` dihitung saat fetch dan semua sisipan urut waktu.
+  - **D02**: Salin gambar gagal di Chrome untuk PNG tidak standar (decoder clipboard menolak CRC rusak). Kini gambar selalu di-encode ulang lewat canvas (EXIF ikut terbuang).
+- Manual (perangkat nyata, oleh pemilik): C11 tombol Foto (kamera/galeri iPhone), D03 Salin gambar di Safari iOS, J06 purge terjadwal pertama (cek tab Actions setelah 02.30 WIB), K07 laptop kantor. N/A: L02 PWA (belum ada).
+
+## 10. Langkah berikutnya
 
 ### Fase 6 — Rilis
-- Berkas `LICENSE` (README menautkan MIT, `package.json` belum menyebut lisensi — pilih satu), CSP di `netlify.toml`, rapikan README.
+- Berkas `LICENSE` (README menautkan MIT, `package.json` belum menyebut lisensi — pilih satu), Content-Security-Policy di `netlify.toml` (diuji dulu: Supabase https+wss, Google Fonts, blob: untuk pratinjau), rapikan README.
+- Selesaikan kasus Manual Fase 5 di perangkat nyata.
