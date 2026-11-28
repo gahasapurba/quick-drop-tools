@@ -29,7 +29,15 @@ export const dropKeys = {
   signedUrl: (path: string) => ['signed-url', path] as const
 };
 
-export type Feed = InfiniteData<Drop[], string | undefined>;
+/** Satu halaman riwayat. cursor & hasMore dihitung saat fetch, jadi sisipan/hapus lokal tidak merusak paginasi. */
+export interface FeedPage {
+  rows: Drop[];
+  cursor: string | undefined;
+  hasMore: boolean;
+}
+export type Feed = InfiniteData<FeedPage, string | undefined>;
+
+const feedRows = (data: Feed | undefined) => data?.pages.flatMap((p) => p.rows) ?? [];
 
 // ---------- Sesi ----------
 
@@ -54,9 +62,12 @@ export function useSession(): Session | null | undefined {
 export function useFeed(params: FeedParams) {
   return useInfiniteQuery({
     queryKey: dropKeys.feed(params),
-    queryFn: ({ pageParam }) => fetchDropsPage(params, pageParam),
+    queryFn: async ({ pageParam }): Promise<FeedPage> => {
+      const rows = await fetchDropsPage(params, pageParam);
+      return { rows, cursor: rows[rows.length - 1]?.created_at, hasMore: rows.length === FEED_LIMIT };
+    },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (last) => (last.length === FEED_LIMIT ? last[last.length - 1].created_at : undefined)
+    getNextPageParam: (last) => (last.hasMore ? last.cursor : undefined)
   });
 }
 
@@ -97,8 +108,9 @@ export function addDropToCache(client: QueryClient, drop: Drop): void {
     client.setQueryData<Drop[]>(dropKeys.pinned, (prev) => (prev && !prev.some((d) => d.id === drop.id) ? [drop, ...prev] : prev));
   } else {
     for (const [key, data] of client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot })) {
-      if (!data || !feedMatches(key, drop) || data.pages.some((p) => p.some((d) => d.id === drop.id))) continue;
-      client.setQueryData<Feed>(key, { ...data, pages: [[drop, ...data.pages[0]], ...data.pages.slice(1)] });
+      if (!data || !feedMatches(key, drop) || feedRows(data).some((d) => d.id === drop.id)) continue;
+      // Sesuai urutan waktu (event realtime bisa datang terlambat / untuk drop lama)
+      client.setQueryData<Feed>(key, insertIntoFeed(data, drop));
     }
     // Hasil pencarian yang sedang terbuka dimuat ulang
     client.invalidateQueries({ queryKey: dropKeys.feedRoot, predicate: (q) => (q.queryKey[3] as string) !== '' });
@@ -108,7 +120,7 @@ export function addDropToCache(client: QueryClient, drop: Drop): void {
 
 function mapAll(client: QueryClient, fn: (list: Drop[]) => Drop[]): void {
   client.setQueryData<Drop[]>(dropKeys.pinned, (prev) => (prev ? fn(prev) : prev));
-  client.setQueriesData<Feed>({ queryKey: dropKeys.feedRoot }, (data) => (data ? { ...data, pages: data.pages.map(fn) } : data));
+  client.setQueriesData<Feed>({ queryKey: dropKeys.feedRoot }, (data) => (data ? { ...data, pages: data.pages.map((p) => ({ ...p, rows: fn(p.rows) })) } : data));
 }
 
 export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
@@ -119,16 +131,18 @@ export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
 
 const newestFirst = (a: Drop, b: Drop) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
 
-/** Sisipkan drop ke riwayat menurut created_at; bila lebih tua dari semua yang dimuat dan masih ada halaman berikutnya, biarkan (muncul saat "Muat lebih banyak"). */
+/**
+ * Sisipkan drop ke riwayat menurut created_at (tanpa duplikat). Bila lebih tua dari semua yang
+ * dimuat dan masih ada halaman berikutnya, tidak disisipkan — muncul saat "Muat lebih banyak".
+ */
 export function insertIntoFeed(data: Feed, drop: Drop): Feed {
-  const pages = data.pages.map((p) => p.filter((d) => d.id !== drop.id));
-  const flat = pages.flat();
+  const pages = data.pages.map((p) => ({ ...p, rows: p.rows.filter((d) => d.id !== drop.id) }));
   const last = pages[pages.length - 1];
-  const hasMore = last?.length === FEED_LIMIT;
-  if (hasMore && flat.length > 0 && drop.created_at < flat[flat.length - 1].created_at) return { ...data, pages };
-  const pageIndex = pages.findIndex((p) => p.length > 0 && drop.created_at >= p[p.length - 1].created_at);
-  const target = pageIndex === -1 ? pages.length - 1 : pageIndex;
-  pages[target] = [...pages[target], drop].sort(newestFirst);
+  const loaded = pages.flatMap((p) => p.rows);
+  if (last?.hasMore && loaded.length > 0 && drop.created_at < loaded[loaded.length - 1].created_at) return { ...data, pages };
+  const idx = pages.findIndex((p) => p.rows.length > 0 && drop.created_at >= p.rows[p.rows.length - 1].created_at);
+  const target = idx === -1 ? pages.length - 1 : idx;
+  pages[target] = { ...pages[target], rows: [...pages[target].rows, drop].sort(newestFirst) };
   return { ...data, pages };
 }
 
@@ -155,8 +169,8 @@ export function replaceDropInCache(client: QueryClient, drop: Drop): void {
     if (!data) continue;
     const [, , type, q] = key as [string, string, string, string];
     let next: Feed;
-    if (q !== '') next = { ...data, pages: data.pages.map((p) => p.map((d) => (d.id === drop.id ? drop : d))) }; // pencarian mencakup drop yang di-pin
-    else if (drop.pinned) next = { ...data, pages: data.pages.map((p) => p.filter((d) => d.id !== drop.id)) };
+    if (q !== '') next = { ...data, pages: data.pages.map((p) => ({ ...p, rows: p.rows.map((d) => (d.id === drop.id ? drop : d)) })) }; // pencarian mencakup drop yang di-pin
+    else if (drop.pinned) next = { ...data, pages: data.pages.map((p) => ({ ...p, rows: p.rows.filter((d) => d.id !== drop.id) })) };
     else if (type === 'all' || type === drop.type) next = insertIntoFeed(data, drop);
     else continue;
     client.setQueryData<Feed>(key, next);
@@ -164,7 +178,7 @@ export function replaceDropInCache(client: QueryClient, drop: Drop): void {
 }
 
 export function findCachedDrop(client: QueryClient, id: string): Drop | undefined {
-  return [...(client.getQueryData<Drop[]>(dropKeys.pinned) ?? []), ...client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot }).flatMap(([, d]) => d?.pages.flat() ?? [])].find(
+  return [...(client.getQueryData<Drop[]>(dropKeys.pinned) ?? []), ...client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot }).flatMap(([, d]) => feedRows(d))].find(
     (d) => d.id === id
   );
 }

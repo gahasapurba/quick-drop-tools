@@ -63,14 +63,14 @@ export function QuickDropApp({ user, theme, onToggleTheme }: Props) {
 
   const status = useRealtimeDrops(user.id, () => showToast('Drop baru diterima', 'success'));
 
-  const feedDrops = useMemo(() => (feed.data?.pages.flat() ?? []).filter((d) => !hiddenIds.has(d.id)), [feed.data, hiddenIds]);
+  const feedDrops = useMemo(() => (feed.data?.pages.flatMap((p) => p.rows) ?? []).filter((d) => !hiddenIds.has(d.id)), [feed.data, hiddenIds]);
   const pinnedDrops = useMemo(
     () => (pinned.data ?? []).filter((d) => !hiddenIds.has(d.id) && (filter === 'all' || d.type === filter)),
     [pinned.data, hiddenIds, filter]
   );
   const usage = useMemo(() => {
     // Berkas yang sedang menunggu dihapus tidak dihitung
-    const all = [...(pinned.data ?? []), ...(feed.data?.pages.flat() ?? [])];
+    const all = [...(pinned.data ?? []), ...(feed.data?.pages.flatMap((p) => p.rows) ?? [])];
     const hiddenBytes = all.filter((d) => hiddenIds.has(d.id)).reduce((n, d) => n + (Number(d.file_size) || 0), 0);
     const u = storageUsage(stats.data?.sizes ?? []);
     return hiddenBytes ? storageUsage([u.bytes - hiddenBytes]) : u;

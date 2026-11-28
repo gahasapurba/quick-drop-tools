@@ -38,10 +38,12 @@ function toPngBlob(blob: Blob): Promise<Blob> {
 
 /**
  * Salin gambar ke clipboard OS (siap Cmd+V). ClipboardItem menerima Promise agar Safari
- * tetap menganggapnya bagian dari klik meski gambar masih diunduh.
+ * tetap menganggapnya bagian dari klik meski gambar masih diunduh. Gambar selalu di-encode
+ * ulang lewat canvas: hasilnya PNG valid apa pun format aslinya (JPEG/HEIC/PNG tak standar —
+ * decoder clipboard Chrome menolak PNG yang CRC-nya rusak) dan metadata (EXIF/lokasi) terbuang.
  */
 export async function copyImage(loadBlob: () => Promise<Blob>): Promise<void> {
-  const png = loadBlob().then((blob) => (blob.type === 'image/png' ? blob : toPngBlob(blob)));
+  const png = loadBlob().then(toPngBlob);
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
 }
 
