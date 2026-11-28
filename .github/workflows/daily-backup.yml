@@ -31,12 +31,12 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Determine Trigger Source & Label
         id: meta
@@ -92,7 +92,7 @@ jobs:
           ls -lh encrypted/*
 
       - name: Upload Encrypted Database Backup
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: supabase-backup-${{ steps.meta.outputs.TAG }}-${{ steps.meta.outputs.TIMESTAMP }}-database
           path: encrypted/db/*.enc
@@ -100,7 +100,7 @@ jobs:
           retention-days: 30
 
       - name: Upload Encrypted Full Backup (Database + Storage)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: supabase-backup-${{ steps.meta.outputs.TAG }}-${{ steps.meta.outputs.TIMESTAMP }}-full
           path: encrypted/full/*.enc
