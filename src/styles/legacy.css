@@ -799,10 +799,8 @@ textarea#dropText:focus {
 }
 
 /* Login pemilik (Fase 1) */
-body.locked .app-container {
-  filter: blur(6px);
-  pointer-events: none;
-  user-select: none;
+.locked-preview {
+  min-height: 60vh;
 }
 
 .login-error {
@@ -827,4 +825,13 @@ body.locked .app-container {
 
 .account-email::before {
   content: '· ';
+}
+
+.item-image-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
 }

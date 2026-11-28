@@ -1,9 +1,9 @@
-// Uji asap Fase 1 (login pemilik, kirim teks & gambar, signed URL, hapus, sesi, keluar).
+// Uji asap QuickDrop (login pemilik, kirim teks & gambar, signed URL, hapus + batal, sesi, keluar).
 //
-//   npm i --no-save playwright           # sekali
-//   node server.js &                     # atau BASE_URL=https://quick-drop-gahasa.netlify.app
-//   node e2e/fase1-smoke.mjs             # HEADED=1 untuk melihat browser
-//   CHECK_RLS=1 node e2e/fase1-smoke.mjs # + pastikan anon tidak bisa baca/tulis/hapus
+//   npx playwright install chromium     # sekali (browser uji)
+//   npm run build && npm start &         # atau BASE_URL=https://quick-drop-gahasa.netlify.app
+//   npm run test:e2e                     # HEADED=1 untuk melihat browser
+//   CHECK_RLS=1 node e2e/smoke.mjs # + pastikan anon tidak bisa baca/tulis/hapus
 //
 // Bekerja pada database produksi: hanya membuat & menghapus drop bertanda "UJI OTOMATIS",
 // tidak pernah menekan "Bersihkan Semua", dan membandingkan jumlah baris sebelum/sesudah.
@@ -78,36 +78,67 @@ try {
   if (process.env.CHECK_RLS) await anonChecks();
 
   await page.goto(BASE_URL, { waitUntil: 'networkidle' });
-  await page.waitForSelector('#loginOverlay.open', { timeout: 10000 });
-  check('layar login tampil sebelum masuk', await page.locator('body.locked').count() === 1);
+  await page.waitForSelector('[data-testid="login-screen"]', { timeout: 10000 });
+  check('layar login tampil sebelum masuk', await page.locator('#loginEmail').isVisible());
   check('riwayat tidak dimuat sebelum login', await page.locator('.stream-item').count() === 0);
 
   await page.fill('#loginEmail', env.QD_OWNER_EMAIL);
   await page.fill('#loginPassword', 'password-salah-12345');
-  await page.click('#loginBtn');
-  await page.waitForFunction(() => document.getElementById('loginError').textContent.length > 0, null, { timeout: 10000 });
-  check('password salah ditolak', (await page.textContent('#loginError')).includes('salah'));
+  await page.click('button[type="submit"]');
+  await page.waitForFunction(() => document.querySelector('.login-error')?.textContent.length > 0, null, { timeout: 10000 });
+  check('password salah ditolak', (await page.textContent('.login-error')).includes('salah'));
 
   await page.fill('#loginPassword', env.QD_OWNER_PASSWORD);
-  await page.click('#loginBtn');
-  await page.waitForSelector('#loginOverlay:not(.open)', { state: 'attached', timeout: 10000 });
-  check('login pemilik berhasil', (await page.textContent('#accountEmail')) === env.QD_OWNER_EMAIL);
+  await page.click('button[type="submit"]');
+  await page.waitForSelector('[data-testid="login-screen"]', { state: 'detached', timeout: 10000 });
+  await page.waitForSelector('[data-testid="account-email"]', { timeout: 10000 });
+  check('login pemilik berhasil', (await page.textContent('[data-testid="account-email"]')) === env.QD_OWNER_EMAIL);
   await page.waitForFunction((n) => document.querySelectorAll('.stream-item').length >= n, start.drops, { timeout: 10000 });
   check('riwayat drop pemilik tampil', await page.locator('.stream-item').count() === start.drops);
-  await page.waitForFunction(() => document.getElementById('statusText').textContent.includes('Realtime Terhubung'), null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="realtime-status"]')?.textContent.includes('Realtime Terhubung'), null, { timeout: 15000 });
+
+  // Perangkat kedua (konteks browser terpisah = sesi terpisah) untuk uji sinkron realtime
+  const context2 = await browser.newContext({ viewport: { width: 440, height: 763 }, isMobile: true, hasTouch: true });
+  const page2 = await context2.newPage();
+  page2.on('pageerror', (e) => pageErrors.push(`[perangkat 2] ${e.message}`));
+  await page2.goto(BASE_URL, { waitUntil: 'networkidle' });
+  await page2.fill('#loginEmail', env.QD_OWNER_EMAIL);
+  await page2.fill('#loginPassword', env.QD_OWNER_PASSWORD);
+  await page2.click('button[type="submit"]');
+  await page2.waitForFunction(() => document.querySelector('[data-testid="realtime-status"]')?.textContent.includes('Realtime Terhubung'), null, { timeout: 15000 });
+
+  // Paste global (di luar kolom isian) mengisi kotak teks
+  await page.locator('.feed-title').click();
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.setData('text/plain', text);
+    document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true }));
+  }, MARK);
+  check('paste global mengisi kotak teks', (await page.inputValue('#dropText')) === MARK);
 
   // Kirim teks
-  await page.fill('#dropText', MARK);
   await page.click('#sendDropBtn');
   const textCard = page.locator('.stream-item', { hasText: MARK });
   await textCard.waitFor({ timeout: 10000 });
-  check('kirim teks muncul di riwayat (realtime)', await textCard.count() === 1);
+  check('kirim teks langsung muncul di riwayat', await textCard.count() === 1 && (await page.inputValue('#dropText')) === '');
+  const remoteCard = page2.locator('.stream-item', { hasText: MARK });
+  await remoteCard.waitFor({ timeout: 15000 });
+  check('perangkat kedua menerima drop via realtime + notifikasi', await page2.locator('.toast', { hasText: 'Drop baru diterima' }).count() >= 1);
   const textRow = (await sql(`select owner_id is not null owned from public.drops where content = '${MARK}'`))[0];
   check('drop teks tersimpan dengan owner_id', textRow?.owned === true);
 
   // Kirim gambar
-  await page.click('.tab-btn[data-tab="file"]');
-  await page.setInputFiles('#fileInput', { name: IMG_NAME, mimeType: 'image/png', buffer: PNG });
+  // Hapus lalu Batal: drop harus kembali dan tetap ada di database
+  await textCard.locator('.btn-delete').click();
+  await textCard.waitFor({ state: 'detached', timeout: 5000 });
+  await page.getByRole('button', { name: 'Batal ↩️' }).click();
+  await textCard.waitFor({ timeout: 5000 });
+  await page.waitForTimeout(6000);
+  const stillThere = (await sql(`select count(*)::int n from public.drops where content = '${MARK}'`))[0].n;
+  check('Batal mengembalikan drop (tidak terhapus)', await textCard.count() === 1 && stillThere === 1);
+
+  await page.getByRole('tab', { name: /Gambar \/ File/ }).click();
+  await page.setInputFiles('[data-testid="file-input"]', { name: IMG_NAME, mimeType: 'image/png', buffer: PNG });
   await page.click('#sendDropBtn');
   const img = page.locator(`img[alt="${IMG_NAME}"]`);
   await img.waitFor({ timeout: 15000 });
@@ -136,12 +167,16 @@ try {
   const leftFile = imgRow?.file_path ? (await sql(`select count(*)::int n from storage.objects where bucket_id='drop-files' and name = '${imgRow.file_path}'`))[0].n : 0;
   check('hapus drop uji (baris + berkas storage)', leftover === 0 && leftFile === 0, `${leftover} baris, ${leftFile} berkas tersisa`);
 
+  await remoteCard.waitFor({ state: 'detached', timeout: 15000 }).catch(() => {});
+  check('hapus di satu perangkat ikut hilang di perangkat kedua', await remoteCard.count() === 0);
+  await context2.close();
+
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForTimeout(1500);
-  check('sesi tetap tersimpan setelah reload', await page.locator('#loginOverlay.open').count() === 0);
+  check('sesi tetap tersimpan setelah reload', await page.locator('[data-testid="login-screen"]').count() === 0 && await page.locator('[data-testid="account-email"]').count() === 1);
 
   await page.click('button[title^="Keluar"]');
-  await page.waitForSelector('#loginOverlay.open', { timeout: 10000 });
+  await page.waitForSelector('[data-testid="login-screen"]', { timeout: 10000 });
   check('keluar mengunci & mengosongkan riwayat', await page.locator('.stream-item').count() === 0);
 
   const end = await counts();

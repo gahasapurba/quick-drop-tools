@@ -1,16 +1,37 @@
 {
   "name": "quick-drop",
-  "version": "1.0.0",
-  "description": "Aplikasi web pribadi untuk sinkronisasi teks clipboard, copy gambar instan, dan pengiriman file lintas perangkat (HP ke Laptop atau sebaliknya) **meskipun berbeda jaringan Wi-Fi**.",
-  "main": "app.js",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Clipboard lintas perangkat pribadi: kirim teks, gambar, dan file antar laptop & HP meskipun beda jaringan.",
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "start": "node server.cjs",
+    "typecheck": "tsc",
+    "test": "vitest run",
+    "test:e2e": "node e2e/smoke.mjs",
+    "backup": "node scripts/backup-db.cjs",
+    "types:db": "node scripts/gen-db-types.cjs"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "type": "commonjs",
   "dependencies": {
-    "@netlify/blobs": "^11.1.6"
+    "@supabase/supabase-js": "2.118.0",
+    "@tanstack/react-query": "5.108.4",
+    "clsx": "2.1.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "4.7.0",
+    "playwright": "1.65.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "6.4.5",
+    "vitest": "3.2.7"
   }
 }

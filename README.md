@@ -24,10 +24,19 @@ Dibuat khusus untuk mengatasi keterbatasan AirDrop yang sering diblokir kebijaka
 
 ## 🛠️ Tech Stack & Arsitektur
 
-- **Frontend:** Vanilla JavaScript (ES6+), HTML5, Modern CSS (Glassmorphism, Dark UI, Mobile-responsive)
-- **Database & Realtime:** [Supabase](https://supabase.com) (PostgreSQL Database + Realtime WebSockets)
-- **File Storage:** Supabase Storage (Bucket privat: `drop-files`, berkas di folder `<user_id>/`)
-- **Hosting & Serverless:** [Netlify](https://netlify.com)
+- **Frontend:** React 19 + TypeScript (strict) + Vite 6, TanStack Query 5 (data & cache), Tailwind CSS v4
+- **Database & Realtime:** [Supabase](https://supabase.com) (PostgreSQL + Realtime + Auth)
+- **File Storage:** Supabase Storage (bucket privat `drop-files`, berkas di folder `<user_id>/`, dibuka lewat signed URL)
+- **Hosting:** [Netlify](https://netlify.com) (build `npm run build`, publish `dist/`)
+- **Uji:** Vitest (unit) + Playwright (`e2e/smoke.mjs`)
+
+```
+src/
+  lib/        config, supabase (data layer bertipe), queries (TanStack + realtime), dropUtils, format, clipboard
+  hooks/      useComposer (kirim), usePendingDeletes (hapus + batal 5 detik), useGlobalPaste
+  components/ LoginScreen, QuickDropApp, AppHeader, StorageMeter, Composer, DropCard, Toasts
+  types/      database.ts (hasil generate: npm run types:db)
+```
 
 ---
 
@@ -39,17 +48,19 @@ Dibuat khusus untuk mengatasi keterbatasan AirDrop yang sering diblokir kebijaka
 3. **Authentication → Providers → Email**: matikan *Allow new users to sign up*, lalu buat akunmu di **Authentication → Users → Add user** (centang *Auto Confirm*).
 
 ### 2. Konfigurasi Client
-Ganti `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di awal [`app.js`](app.js). Anon key memang publik; datanya dilindungi RLS.
+Set `VITE_SUPABASE_URL` dan `VITE_SUPABASE_ANON_KEY` (di `.env` atau variabel build), atau ganti nilai bawaannya di [`src/lib/config.ts`](src/lib/config.ts). Anon key memang publik; datanya dilindungi RLS.
 
 Untuk skrip backup/uji, buat `.env` (tidak ikut Git): `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_MGMT_TOKEN`, `BACKUP_PASSPHRASE`, `QD_OWNER_EMAIL`, `QD_OWNER_PASSWORD`. Lihat [`docs/HANDOFF.md`](docs/HANDOFF.md).
 
-### 3. Deploy ke Netlify
-Kamu bisa deploy via Netlify CLI atau import repositori ini langsung di dashboard Netlify:
+### 3. Jalankan & Deploy
 ```bash
-# Menggunakan Netlify CLI
 npm install
-npx netlify-cli deploy --prod --dir=.
+npm run dev        # pengembangan: http://localhost:5173
+npm test           # unit test
+npm run build      # typecheck + build ke dist/
+npm start          # sajikan dist/ di http://localhost:3333 (atau ./start.sh)
 ```
+Netlify: hubungkan repo; `netlify.toml` sudah mengatur build `npm run build` dan publish `dist/`.
 
 ---
 

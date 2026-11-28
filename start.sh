@@ -1,14 +1,18 @@
 #!/bin/bash
-DIR="/Users/gahasapurba/Personal/Work/Repositories/AI-Project/quick-drop"
+# Peluncur lokal (mis. dari Spotlight): build bila perlu, jalankan server di port 3333, buka browser.
+# Server tetap berjalan sampai dimatikan: kill $(lsof -ti :3333)
+set -e
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PORT=3333
+NODE_BIN="$(command -v node || echo /Users/gahasapurba/.nvm/versions/node/v24.16.0/bin/node)"
 
-# Cek port
+cd "$DIR"
+if [ ! -f dist/index.html ]; then
+  npm run build >/dev/null
+fi
+
 if ! lsof -ti :$PORT >/dev/null 2>&1; then
-  NODE_BIN="/Users/gahasapurba/.nvm/versions/node/v24.16.0/bin/node"
-  if [ ! -f "$NODE_BIN" ]; then
-    NODE_BIN=$(which node)
-  fi
-  nohup "$NODE_BIN" "$DIR/server.js" > /dev/null 2>&1 &
+  nohup "$NODE_BIN" "$DIR/server.cjs" > /dev/null 2>&1 &
   sleep 1
 fi
 

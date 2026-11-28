@@ -1,0 +1,5 @@
+/* Tailwind v4 tanpa preflight: CSS lama (legacy.css) tetap menentukan tampilan sampai redesign Fase 3. */
+@layer theme, base, legacy, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import './legacy.css' layer(legacy);

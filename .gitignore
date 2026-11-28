@@ -1,15 +1,19 @@
 # Dependencies
 node_modules/
 
+# Build output
+dist/
+
 # Netlify local files
 .netlify/
 
-# Local sensitive configuration (do not commit)
+# Local secrets & legacy local config (do not commit)
+.env
 config.js
+
+# Backups are never stored in the repo (GitHub Actions artifacts only)
+backups/
 
 # OS files
 .DS_Store
 Thumbs.db
-
-# Local secrets
-.env
