@@ -73,7 +73,7 @@ Kondisi sebelumnya: policy `FOR ALL` untuk anon di `drops` dan `storage.objects`
 
 ---
 
-**Catatan 28 Nov 2026:** saat rilis Fase 1, akun Netlify mencapai batas pemakaian — ketiga situs (QuickDrop, Bapekkris, CNT) membalas `503 usage_exceeded` dan build commit `b9b1868` tertahan. Klien baru sudah diuji 23/23 di localhost terhadap produksi (RLS aktif). Setelah kuota Netlify pulih/di-upgrade: pastikan deploy terbaru tayang, lalu `BASE_URL=https://quick-drop-gahasa.netlify.app CHECK_RLS=1 npm run test:e2e`. Sementara itu QuickDrop dipakai lewat `./start.sh` (http://localhost:3333).
+**Catatan 28 Nov 2026:** saat rilis Fase 1, akun Netlify mencapai batas pemakaian (ketiga situs `503 usage_exceeded`). Setelah kuota pulih, Netlify **tidak** mem-build ulang otomatis — produksi masih versi paling awal sampai commit kosong `c3efbe6` di-push (deploy ±15 detik). Bila hal ini terulang: push commit kosong atau "Trigger deploy" di dashboard Netlify, lalu pastikan `/assets/index-*.js` di produksi sama dengan `dist/index.html` lokal. Diverifikasi di produksi: `BASE_URL=https://quick-drop-gahasa.netlify.app CHECK_RLS=1 npm run test:e2e` → 27/27.
 
 ## 6. Fase 2 — Arsitektur ✅ SELESAI (28 Nov 2026)
 
