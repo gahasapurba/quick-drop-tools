@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 import { MoreHorizontal } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export interface MenuItem {
@@ -21,14 +21,18 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
   const menu = useRef<HTMLDivElement>(null);
   const id = useId();
 
-  useLayoutEffect(() => {
-    if (!open || !button.current) return;
+  const place = useCallback(() => {
+    if (!button.current) return;
     const r = button.current.getBoundingClientRect();
     const width = 200;
     const height = items.length * 44 + 12;
     const up = r.bottom + height + 8 > window.innerHeight && r.top - height - 8 > 0;
     setPos({ top: up ? r.top - height - 6 : r.bottom + 6, left: Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)), up });
-  }, [open, items.length]);
+  }, [items.length]);
+
+  useLayoutEffect(() => {
+    if (open) place();
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -38,16 +42,21 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
       if (menu.current?.contains(e.target as Node) || button.current?.contains(e.target as Node)) return;
       setOpen(false);
     };
-    const onScroll = () => setOpen(false);
+    // Scroll kecil (mis. toolbar Safari muncul/hilang) tidak menutup menu; geseran nyata menutupnya.
+    const startY = window.scrollY;
+    const onScroll = () => {
+      if (Math.abs(window.scrollY - startY) > 24) setOpen(false);
+      else place();
+    };
     document.addEventListener('pointerdown', close);
     window.addEventListener('scroll', onScroll, true);
-    window.addEventListener('resize', onScroll);
+    window.addEventListener('resize', place);
     return () => {
       document.removeEventListener('pointerdown', close);
       window.removeEventListener('scroll', onScroll, true);
-      window.removeEventListener('resize', onScroll);
+      window.removeEventListener('resize', place);
     };
-  }, [open]);
+  }, [open, place]);
 
   function onKeyDown(e: React.KeyboardEvent) {
     const nodes = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];

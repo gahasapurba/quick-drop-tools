@@ -74,7 +74,8 @@ async function seed({ token, uid }) {
     { name: `uji-otomatis-Laporan_Keuangan_Q4_${stamp}.pdf`, type: 'file', mime: 'application/pdf', body: Buffer.from('%PDF-1.4\n% UJI OTOMATIS\n') }
   ];
   const rows = [
-    { type: 'text', content: 'UJI OTOMATIS — Link rapat sprint review: https://meet.google.com/abc-defg-hij, mulai 14.00 WIB' },
+    { type: 'text', content: 'UJI OTOMATIS — Link rapat sprint review: https://meet.google.com/abc-defg-hij, mulai 14.00 WIB', device: 'Mac · Chrome' },
+    { type: 'text', content: 'UJI OTOMATIS — catatan yang disematkan', pinned: true, device: 'iPhone · Safari' },
     { type: 'text', content: `UJI OTOMATIS — catatan panjang\n${'Baris catatan yang cukup panjang untuk menguji pemotongan teks dan tombol tampilkan semua. '.repeat(14)}` },
     { type: 'text', content: 'UJI OTOMATIS npm run build && npm run test:e2e' }
   ];
@@ -88,7 +89,7 @@ async function seed({ token, uid }) {
     rows.push({ type: f.type, file_path: path, file_name: f.name, file_size: f.type === 'image' ? 1_258_291 : 2_516_582, content: '' });
   }
   // PostgREST: semua baris dalam satu insert wajib punya kunci yang sama
-  const full = rows.map((r) => ({ type: r.type, content: r.content ?? '', file_path: r.file_path ?? null, file_name: r.file_name ?? null, file_size: r.file_size ?? null }));
+  const full = rows.map((r) => ({ type: r.type, content: r.content ?? '', file_path: r.file_path ?? null, file_name: r.file_name ?? null, file_size: r.file_size ?? null, pinned: r.pinned ?? false, device: r.device ?? 'iPhone · Safari' }));
   const res = await fetch(`${SUPA}/rest/v1/drops`, { method: 'POST', headers: h, body: JSON.stringify(full) });
   if (!res.ok) throw new Error(`Simpan contoh gagal: HTTP ${res.status} ${await res.text()}`);
   return res.json();
@@ -178,12 +179,47 @@ try {
     const appAxe = await axe(page);
     const dom = await page.evaluate(domAudit);
 
+    // Menu ⋯, dialog edit, dialog pengaturan
+    const sample = page.locator('[data-testid="drop-card"][data-sample]', { hasText: 'Link rapat' });
+    await sample.getByRole('button', { name: 'Aksi lain' }).click();
+    await page.getByRole('menu').waitFor();
+    await page.waitForTimeout(300);
+    if (!(await page.getByRole('menu').isVisible())) throw new Error(`${m.name}: menu ⋯ menutup sendiri`);
+    await page.screenshot({ path: `${OUT}${m.name}-menu.png` });
+    const menuAxe = await axe(page);
+    // axe men-scroll halaman → menu menutup sendiri (sengaja); buka lagi
+    if (!(await page.getByRole('menu').count())) await sample.getByRole('button', { name: 'Aksi lain' }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await page.locator('dialog[open]').waitFor();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}${m.name}-edit.png` });
+    const editAxe = await axe(page);
+    const editDom = await page.evaluate(domAudit);
+    await page.getByRole('button', { name: 'Batal' }).click();
+    await page.getByRole('button', { name: 'Pengaturan' }).click();
+    await page.locator('dialog[open]').waitFor();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: `${OUT}${m.name}-settings.png` });
+    const settingsAxe = await axe(page);
+    const settingsDom = await page.evaluate(domAudit);
+    await page.getByRole('button', { name: 'Selesai' }).click();
+
     // Lampiran di kotak kirim (pratinjau)
     await page.setInputFiles('[data-testid="file-input"]', [{ name: 'contoh-foto-lampiran.png', mimeType: 'image/png', buffer: pngBytes() }, { name: 'Dokumen dengan nama yang sangat panjang sekali.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('x') }]);
     await page.screenshot({ path: `${OUT}${m.name}-composer.png` });
     const composerDom = await page.evaluate(domAudit);
 
-    const problems = [...loginAxe.map((v) => `login axe ${v}`), ...appAxe.map((v) => `axe ${v}`), ...dom, ...composerDom.map((d) => `composer ${d}`)];
+    const problems = [
+      ...loginAxe.map((v) => `login axe ${v}`),
+      ...appAxe.map((v) => `axe ${v}`),
+      ...menuAxe.map((v) => `menu axe ${v}`),
+      ...editAxe.map((v) => `edit axe ${v}`),
+      ...settingsAxe.map((v) => `pengaturan axe ${v}`),
+      ...dom,
+      ...editDom.map((d) => `edit ${d}`),
+      ...settingsDom.map((d) => `pengaturan ${d}`),
+      ...composerDom.map((d) => `composer ${d}`)
+    ];
     failures += problems.length;
     console.log(`\n${problems.length ? '✗' : '✓'} ${m.name}: ${problems.length} temuan`);
     problems.forEach((p) => console.log(`   - ${p}`));

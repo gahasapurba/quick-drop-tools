@@ -16,6 +16,9 @@ Dibuat khusus untuk mengatasi keterbatasan AirDrop yang sering diblokir kebijaka
 - 📁 **Multi-File & Multi-Image Upload:** Bisa memilih dan mengunggah banyak file/foto sekaligus secara berurutan dengan indikator progres dan grid thumbnail preview.
 - 💾 **Realtime Storage Meter & Safe Limits:** Menampilkan kapasitas penyimpanan aktif (1 GB limit Supabase Free Tier) dengan progress bar dan peringatan otomatis jika kapasitas mencapai 80% (warning) atau 95% (kritis).
 - ↩️ **Undo / Batal Hapus (5 Detik):** Dilengkapi timer penundaan penghapusan 5 detik dengan tombol **Batal ↩️** pada toast notifikasi, mencegah data terhapus permanen jika tombol hapus atau *Bersihkan Semua* tidak sengaja terpencet.
+- 📌 **Sematkan, Edit, Cari:** drop penting disematkan (tidak pernah kedaluwarsa), teks & nama berkas bisa diedit, pencarian riwayat di server, filter jenis, dan "Muat lebih banyak".
+- ⏳ **Kedaluwarsa Otomatis:** masa simpan 7/30/90 hari atau tidak pernah (Pengaturan); drop yang tidak disematkan dihapus otomatis setiap malam setelah backup.
+- 💻 **Label Perangkat:** setiap drop mencatat dikirim dari mana (mis. "iPhone · Safari").
 - 🔐 **Khusus Pemilik:** Login Supabase Auth (sesi tersimpan per perangkat), RLS hanya pemilik, bucket privat dengan signed URL, pendaftaran akun publik ditutup.
 - 🛡️ **Backup Terenkripsi:** GitHub Actions mem-backup database + storage setiap hari 02:00 WIB, dienkripsi AES-256 (repo publik).
 - 🔒 **P2P One-Time Tunnel (Anti-DLP):** Skrip macOS Spotlight runner (`Quick Share.app`) menggunakan Cloudflare Tunnel terenkripsi HTTP/2 untuk mentransfer file PDF langsung dari Mac ke HP tanpa proses form upload yang terdeteksi sensor DLP.

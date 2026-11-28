@@ -10,6 +10,7 @@
 // Kredensial dibaca dari .env (QD_OWNER_EMAIL, QD_OWNER_PASSWORD, VITE_SUPABASE_*, SUPABASE_MGMT_TOKEN).
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const env = Object.fromEntries(
@@ -216,7 +217,7 @@ try {
 
   // Skrip purge (dry run): drop 8 hari yang tidak di-pin terhitung kedaluwarsa, drop pin tidak
   await sql(`update public.drops set created_at = now() - interval '8 days' where content = '${MARK} hampir kedaluwarsa'`);
-  const dry = spawnSync('node', ['scripts/purge-expired.cjs', '--dry-run'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  const dry = spawnSync('node', ['scripts/purge-expired.cjs', '--dry-run'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8' });
   const expiredCount = Number(dry.stdout.match(/kedaluwarsa: (\d+)/)?.[1] ?? -1);
   check('purge (dry run) menghitung drop kedaluwarsa tanpa menghapus', dry.status === 0 && expiredCount >= 1 && (await sql(`select count(*)::int n from public.drops where content = '${MARK} hampir kedaluwarsa'`))[0].n === 1, `kedaluwarsa=${expiredCount}`);
   await restoreRetention();

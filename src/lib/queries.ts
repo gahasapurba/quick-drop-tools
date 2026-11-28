@@ -29,7 +29,7 @@ export const dropKeys = {
   signedUrl: (path: string) => ['signed-url', path] as const
 };
 
-type Feed = InfiniteData<Drop[], string | undefined>;
+export type Feed = InfiniteData<Drop[], string | undefined>;
 
 // ---------- Sesi ----------
 
@@ -117,12 +117,50 @@ export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
   client.invalidateQueries({ queryKey: dropKeys.stats });
 }
 
-/** Drop diedit/di-pin. Pindah antara "Disematkan" dan riwayat → muat ulang keduanya. */
+const newestFirst = (a: Drop, b: Drop) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);
+
+/** Sisipkan drop ke riwayat menurut created_at; bila lebih tua dari semua yang dimuat dan masih ada halaman berikutnya, biarkan (muncul saat "Muat lebih banyak"). */
+export function insertIntoFeed(data: Feed, drop: Drop): Feed {
+  const pages = data.pages.map((p) => p.filter((d) => d.id !== drop.id));
+  const flat = pages.flat();
+  const last = pages[pages.length - 1];
+  const hasMore = last?.length === FEED_LIMIT;
+  if (hasMore && flat.length > 0 && drop.created_at < flat[flat.length - 1].created_at) return { ...data, pages };
+  const pageIndex = pages.findIndex((p) => p.length > 0 && drop.created_at >= p[p.length - 1].created_at);
+  const target = pageIndex === -1 ? pages.length - 1 : pageIndex;
+  pages[target] = [...pages[target], drop].sort(newestFirst);
+  return { ...data, pages };
+}
+
+/**
+ * Drop diedit/di-pin: perbarui di tempat. Bila status pin berubah, pindahkan langsung antara
+ * "Disematkan" dan riwayat (urut waktu) tanpa refetch — kartu tidak dipasang ulang.
+ */
 export function replaceDropInCache(client: QueryClient, drop: Drop): void {
-  const known = [...(client.getQueryData<Drop[]>(dropKeys.pinned) ?? []), ...client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot }).flatMap(([, d]) => d?.pages.flat() ?? [])];
-  const before = known.find((d) => d.id === drop.id);
-  mapAll(client, (list) => list.map((d) => (d.id === drop.id ? drop : d)));
-  if (!before || before.pinned !== drop.pinned) client.invalidateQueries({ queryKey: dropKeys.all, refetchType: 'active' });
+  const before = findCachedDrop(client, drop.id);
+  if (before && before.pinned === drop.pinned && before.updated_at === drop.updated_at && before.content === drop.content && before.file_name === drop.file_name) return; // gema realtime dari aksi sendiri
+
+  if (!before || before.pinned === drop.pinned) {
+    mapAll(client, (list) => list.map((d) => (d.id === drop.id ? drop : d)));
+    if (!before) client.invalidateQueries({ queryKey: dropKeys.all, refetchType: 'active' });
+    return;
+  }
+
+  client.setQueryData<Drop[]>(dropKeys.pinned, (prev) => {
+    if (!prev) return prev;
+    const rest = prev.filter((d) => d.id !== drop.id);
+    return drop.pinned ? [...rest, drop].sort(newestFirst) : rest;
+  });
+  for (const [key, data] of client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot })) {
+    if (!data) continue;
+    const [, , type, q] = key as [string, string, string, string];
+    let next: Feed;
+    if (q !== '') next = { ...data, pages: data.pages.map((p) => p.map((d) => (d.id === drop.id ? drop : d))) }; // pencarian mencakup drop yang di-pin
+    else if (drop.pinned) next = { ...data, pages: data.pages.map((p) => p.filter((d) => d.id !== drop.id)) };
+    else if (type === 'all' || type === drop.type) next = insertIntoFeed(data, drop);
+    else continue;
+    client.setQueryData<Feed>(key, next);
+  }
 }
 
 export function findCachedDrop(client: QueryClient, id: string): Drop | undefined {

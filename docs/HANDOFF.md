@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum status perombakan QuickDrop agar pekerjaan bisa dilanjutkan dari perangkat lain (atau sesi AI baru) tanpa kehilangan konteks. **Tidak berisi rahasia**; kredensial disimpan di `.env` lokal (tidak ikut Git).
 
-Terakhir diperbarui: 28 November 2026 (Fase 0–3 selesai).
+Terakhir diperbarui: 28 November 2026 (Fase 0–4 selesai).
 
 ---
 
@@ -13,7 +13,7 @@ Terakhir diperbarui: 28 November 2026 (Fase 0–3 selesai).
 3. `npm install`, lalu `npm run build` (typecheck + build) dan `npm test` (unit).
 4. Jalankan lokal: `npm run dev` (http://localhost:5173) atau `npm start` / `./start.sh` (sajikan `dist/` di http://localhost:3333; hanya berkas di `dist/`).
 5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser). Audit visual + aksesibilitas 4 matriks: `node e2e/visual.mjs` (tangkapan layar ke `e2e/out/`, diabaikan Git).
-6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **8. Langkah berikutnya**.
+6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **9. Langkah berikutnya**.
 
 ---
 
@@ -100,12 +100,26 @@ Kondisi sebelumnya: policy `FOR ALL` untuk anon di `drops` dan `storage.objects`
 - Aksesibilitas: semua tombol ikon berlabel (`IconButton` mewajibkan `label`), `aria-pressed` filter, progressbar penyimpanan ber-`aria-valuetext`, `aria-live` toast, fokus terlihat, `prefers-reduced-motion`, safe-area iPhone.
 - Verifikasi: `e2e/visual.mjs` — 4 matriks (Web 1366×900, iPhone 17 Pro Max 440×956 @3×, terang/gelap) × login/aplikasi/kotak kirim berlampiran: **axe-core WCAG 2.1 AA 0 pelanggaran**, 0 scroll horizontal, 0 elemen keluar layar, 0 target sentuh < 24px. Temuan yang diperbaiki: tombol "Tampilkan semua" 20px, footer kartu gambar terpotong di ponsel, kotak kirim melebar karena lampiran (item grid perlu `min-w-0`). `npm test` 54 uji (lolos di 4 zona waktu), `npm run test:e2e` 20 (+7 `CHECK_RLS`).
 
-## 8. Langkah berikutnya
+## 8. Fase 4 — Fitur ✅ SELESAI (28 Nov 2026)
 
-### Fase 4 — Fitur (usulan)
-- Kedaluwarsa otomatis drop (mis. 7/30 hari) + pembersihan storage terjadwal, pin drop permanen.
-- Pratinjau teks panjang/kode, pencarian riwayat, paginasi.
+Dipilih pemilik: pin, kedaluwarsa otomatis (masa simpan **bisa diatur di aplikasi**), cari + muat lebih banyak, label perangkat, dan **edit**.
+- Migration `20261128010000_pin_edit_device_retention.sql` (aditif; diuji dulu di produksi dalam transaksi yang di-rollback, lalu diterapkan otomatis saat push):
+  - `drops.pinned` (semua drop lama di-pin saat migration), `drops.device` (≤ 80), `drops.updated_at` (trigger), batas `file_name` 1–255, indeks `(owner_id, pinned, created_at)`.
+  - Edit: policy UPDATE pemilik + **hak per kolom** `GRANT UPDATE (content, file_name, pinned)` — owner/path/ukuran/jenis tidak bisa diubah.
+  - `user_settings(owner_id, retention_days 7|30|90|NULL)`; tanpa baris = 30 hari. RLS pemilik; anon tanpa akses.
+- **Kedaluwarsa**: `scripts/purge-expired.cjs` (service role; baris dulu lalu berkas; log hanya jumlah) dijalankan `.github/workflows/purge-expired.yml` lewat `workflow_run` **setelah backup sukses** (jadi yang terhapus selalu ada di backup terakhir) + manual (`dry_run` bawaan true). Purge pertama sempat gagal aman (skema belum masuk cache PostgREST beberapa detik setelah push); dry-run sesudahnya sukses di lokal & CI.
+- Klien:
+  - Bagian **Disematkan** di atas riwayat; menu **⋯** per kartu (Sematkan/Lepas, Edit, Hapus) — `src/ui/Menu.tsx` (portal, `role=menu`, panah/Esc; tahan resize & scroll kecil seperti toolbar Safari).
+  - `src/ui/Dialog.tsx` (`<dialog>` native: focus trap & Esc bawaan; lembar bawah di ponsel). `EditDropDialog` (teks; atau nama berkas + keterangan), `SettingsDialog` (masa simpan, tombol ⚙ di header).
+  - Pencarian di server (`ilike` isi & nama berkas, debounce 300 ms, Esc menghapus) + filter jenis di server; riwayat `useInfiniteQuery` 40/halaman dengan kursor `created_at` → **Muat lebih banyak**. Tile penyimpanan menghitung semua drop (`count`).
+  - Label perangkat dari user agent (`deviceLabel`), tampil di kartu; peringatan "Terhapus otomatis dalam N hari" bila ≤ 3 hari.
+  - Cache: pin/lepas memindahkan kartu langsung antara Disematkan & riwayat (urut waktu, `insertIntoFeed`) tanpa refetch; gema realtime UPDATE dari aksi sendiri diabaikan (dulu kartu dipasang ulang dan menu yang sedang dibuka tertutup — ditemukan e2e di produksi).
+- Uji: `npm test` 76 (label perangkat, sisa hari, seleksi purge, penyisipan cache); `npm run test:e2e` 30 (+7 `CHECK_RLS`) termasuk sematkan, edit + realtime di perangkat kedua, cari + filter, muat lebih banyak (41 drop uji), masa simpan + peringatan, purge dry-run — pengaturan dikembalikan & data uji dihapus di `finally`; `node e2e/visual.mjs` kini juga menu, dialog edit, dialog pengaturan — 4 matriks, axe 0 pelanggaran.
 
-### Fase 5–6
-- Master Checklist 4 matriks (Web/Mobile × Light/Dark, iPhone 17 Pro Max), runner di `e2e/`.
-- Rilis: berkas `LICENSE` (README menautkan MIT, `package.json` menulis ISC — pilih satu).
+## 9. Langkah berikutnya
+
+### Fase 5 — Uji Master Checklist
+- Susun checklist kasus uji QuickDrop × 4 matriks (Web/Mobile × Terang/Gelap, iPhone 17 Pro Max), hasil di Google Sheet (Hasil Uji + Ringkasan), runner di `e2e/`; kasus perangkat nyata (kamera/galeri iPhone, Salin gambar di Safari, laptop kantor) ditandai Manual.
+
+### Fase 6 — Rilis
+- Berkas `LICENSE` (README menautkan MIT, `package.json` belum menyebut lisensi — pilih satu), CSP di `netlify.toml`, rapikan README.
