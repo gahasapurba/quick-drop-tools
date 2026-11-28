@@ -13,7 +13,7 @@ Terakhir diperbarui: 28 November 2026 (Fase 0–6 selesai; rilis v2.0.0).
 3. `npm install`, lalu `npm run build` (typecheck + build) dan `npm test` (unit).
 4. Jalankan lokal: `npm run dev` (http://localhost:5173) atau `npm start` / `./start.sh` (sajikan `dist/` di http://localhost:3333; hanya berkas di `dist/`).
 5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser). Audit visual + aksesibilitas 4 matriks: `node e2e/visual.mjs` (tangkapan layar ke `e2e/out/`, diabaikan Git).
-6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **11. Pemeliharaan**.
+6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **12. Pemeliharaan**.
 
 ---
 
@@ -135,7 +135,16 @@ Dipilih pemilik: pin, kedaluwarsa otomatis (masa simpan **bisa diatur di aplikas
 - README ditulis ulang (fitur, keamanan, teknologi, struktur, setup, pengujian, cara pakai).
 - Rilis GitHub **v2.0.0** (tag di `main`).
 
-## 11. Pemeliharaan
+## 11. Audit integritas & keamanan (28 Nov 2026)
+
+- **Tabel**: hanya `drops` dan `user_settings` — keduanya terpakai (`user_settings` terisi saat masa simpan diubah; tanpa baris = 30 hari). Satu fungsi/trigger (`drops_touch_updated_at`).
+- **Storage ↔ DB**: ditemukan 1 berkas yatim (`uploads/.emptyFolderPlaceholder`, sisa versi lama). Kini job harian (`scripts/purge-expired.cjs`, setelah backup) juga merekonsiliasi: berkas tak dirujuk & berumur > 1 jam dihapus, drop yang berkasnya hilang dilaporkan, dibatalkan bila yatim > 50% bucket. Setelah run: storage 0 = dirujuk 0. Alur aplikasi: hapus drop → baris lalu berkas; edit hanya nama/keterangan (isi berkas tidak berubah, jadi storage tetap); unggah gagal simpan → berkas dihapus; sisa kasus tepi (tab ditutup di tengah unggah, hapus storage gagal) dibersihkan rekonsiliasi harian.
+- **Backup**: `user_settings` sebelumnya tidak ikut backup (terlewat di Fase 4) — sudah ditambahkan ke backup & restore, artifact terbaru terverifikasi berisi `drops` + `user_settings`. Workflow backup mengaktifkan ulang dirinya tiap run (keepalive) agar tidak dimatikan aturan 60 hari tanpa aktivitas GitHub; token Actions `contents: read` (+`actions: write` untuk keepalive). Actions dinaikkan ke v6 (Node 24), script Node 22.
+- **Supabase**: Security Advisor 1 WARN — *leaked password protection* (HIBP) hanya untuk paket Pro, ditolak di paket gratis; risiko diterima (satu akun, password acak 24 karakter, pendaftaran ditutup). Performance Advisor 0. Akses REST anon dari origin lain 401.
+- **GitHub**: secret scanning + push protection aktif (0 alert); Dependabot alerts diaktifkan — 5 alert (vitest/tinypool/@vitest/mocker, dependensi uji saja) berstatus fixed setelah vitest 3.2.7 → 4.1.12; `npm audit` 0. Riwayat Git dipindai: tidak ada token/passphrase/password/service key, hanya anon key (publik oleh desain).
+- **Netlify**: CSP ketat, HSTS preload, DENY, nosniff, HTTP→HTTPS 301; berkas repo/`.env`/source map 404.
+
+## 12. Pemeliharaan
 
 - Kasus Manual Fase 5: **C11 tombol Foto (iPhone) dan D03 Salin gambar di Safari iOS sudah diuji pemilik di iPhone nyata — berhasil (28 Nov 2026)**; di Sheet tercatat PASS untuk Mobile, N/A untuk Web. Tersisa: J06 purge terjadwal pertama (tab Actions setelah 02.30 WIB) dan K07 laptop kantor.
 - **Rotasi passphrase backup (28 Nov 2026)**: passphrase backup Bapekkris & CNT sempat terekam tanpa buram di tangkapan layar uji (sudah dihapus). Keduanya diganti (secret GitHub `BACKUP_PASSPHRASE` + `.env` laptop rumah + drop tersemat "PASSPHRASE BACKUP TERENKRIPSI"), backup baru diverifikasi hanya terbuka dengan passphrase baru (Bapekkris 15 baris, CNT 95 baris). Atas persetujuan pemilik, semua artifact backup lama yang terenkripsi dengan passphrase lama dihapus (Bapekkris 6, CNT 16); yang tersisa hanya backup baru, dan passphrase lama tidak disimpan lagi. Laptop kantor perlu memperbarui `.env` dari drop. Passphrase QuickDrop sendiri tidak terdampak.
