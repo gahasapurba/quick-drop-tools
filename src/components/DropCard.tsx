@@ -1,28 +1,97 @@
-import { useState } from 'react';
+import clsx from 'clsx';
+import {
+  ClipboardCopy,
+  Copy,
+  Download,
+  File as FileIcon,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileSpreadsheet,
+  FileText,
+  FileVideo,
+  ImageOff,
+  LoaderCircle,
+  Trash2
+} from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { copyImage, copyText, saveBlob } from '../lib/clipboard';
 import { storagePathOf } from '../lib/dropUtils';
 import { formatBytes, formatTime } from '../lib/format';
+import { fileExtension, fileKind, linkify, type FileKind } from '../lib/presentation';
 import { useSignedUrl } from '../lib/queries';
 import { downloadBlob, type Drop } from '../lib/supabase';
+import { IconButton } from '../ui/Button';
 import { useToast } from './Toasts';
+
+const KIND_ICON: Record<FileKind, ReactNode> = {
+  pdf: <FileText size={22} />,
+  doc: <FileText size={22} />,
+  image: <FileImage size={22} />,
+  video: <FileVideo size={22} />,
+  audio: <FileAudio size={22} />,
+  archive: <FileArchive size={22} />,
+  sheet: <FileSpreadsheet size={22} />,
+  code: <FileCode size={22} />,
+  other: <FileIcon size={22} />
+};
+
+const fullDate = (iso: string) =>
+  new Date(iso).toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' });
+
+function TextBody({ content }: { content: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && !expanded) setOverflowing(el.scrollHeight > el.clientHeight + 2);
+  }, [content, expanded]);
+
+  return (
+    <div className="px-4 pt-4 pb-3">
+      <p
+        ref={ref}
+        className={clsx('text-[15px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]', !expanded && 'line-clamp-[10]')}
+      >
+        {linkify(content).map((part, i) =>
+          part.type === 'link' ? (
+            <a key={i} href={part.href} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2 hover:text-accent-hover">
+              {part.value}
+            </a>
+          ) : (
+            <span key={i}>{part.value}</span>
+          )
+        )}
+      </p>
+      {(overflowing || expanded) && (
+        <button type="button" onClick={() => setExpanded((v) => !v)} className="-ml-1 mt-1 min-h-7 rounded-lg px-1 text-sm font-semibold text-accent hover:text-accent-hover">
+          {expanded ? 'Ringkas' : 'Tampilkan semua'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 interface Props {
   drop: Drop;
   onDelete: (drop: Drop) => void;
 }
 
-const BADGE: Record<string, string> = { text: '📝 Teks', image: '🖼️ Gambar', file: '📁 File' };
-
 export function DropCard({ drop, onDelete }: Props) {
   const { showToast } = useToast();
   const path = storagePathOf(drop);
   const signedUrl = useSignedUrl(drop.type === 'image' ? path : null);
   const [copying, setCopying] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
+  const name = drop.file_name || path?.split('/').pop() || 'berkas';
 
   async function onCopyText() {
     try {
       await copyText(drop.content ?? '');
-      showToast('✅ Teks berhasil di-copy ke clipboard!', 'success');
+      showToast('Teks disalin ke clipboard', 'success');
     } catch {
       showToast('Gagal menyalin teks', 'error');
     }
@@ -33,10 +102,10 @@ export function DropCard({ drop, onDelete }: Props) {
     setCopying(true);
     try {
       await copyImage(() => downloadBlob(path));
-      showToast('✨ Gambar berhasil di-copy! Siap di-paste (Cmd+V)', 'success');
+      showToast('Gambar disalin — siap di-paste (⌘/Ctrl+V)', 'success');
     } catch (err) {
       console.error('Copy image:', err);
-      showToast('Gunakan klik kanan > Copy Image', 'error');
+      showToast('Browser ini tidak bisa menyalin gambar. Pakai Unduh atau klik kanan › Salin gambar.', 'error');
     } finally {
       setCopying(false);
     }
@@ -45,7 +114,7 @@ export function DropCard({ drop, onDelete }: Props) {
   async function onDownload() {
     if (!path) return;
     try {
-      saveBlob(await downloadBlob(path), drop.file_name || path.split('/').pop() || 'download');
+      saveBlob(await downloadBlob(path), name);
     } catch (err) {
       showToast(`Gagal mengunduh: ${(err as Error).message}`, 'error');
     }
@@ -57,64 +126,74 @@ export function DropCard({ drop, onDelete }: Props) {
   }
 
   return (
-    <article className="stream-item" id={`drop-${drop.id}`} data-testid="drop-card">
-      <div className="item-meta">
-        <div className="item-badge">
-          <span>{BADGE[drop.type] ?? drop.type}</span> • {formatTime(drop.created_at)}
-        </div>
-        <div className="item-actions">
-          {drop.type === 'text' && (
-            <button type="button" className="action-btn" onClick={onCopyText} title="Copy teks ke clipboard">
-              📋 <span>Copy Teks</span>
-            </button>
-          )}
-          {drop.type === 'image' && (
-            <>
-              <button type="button" className="action-btn" onClick={onCopyImage} disabled={copying} title="Copy image langsung ke clipboard">
-                {copying ? '⏳' : '📸'} <span>{copying ? 'Copying...' : 'Copy Image'}</span>
-              </button>
-              <button type="button" className="action-btn" onClick={onDownload} title="Download">
-                💾 <span>Download</span>
-              </button>
-            </>
-          )}
-          {drop.type === 'file' && (
-            <button type="button" className="action-btn" onClick={onDownload} title="Download">
-              ⬇️ <span>Download</span>
-            </button>
-          )}
-          <button type="button" className="action-btn btn-delete" onClick={() => onDelete(drop)} title="Hapus" aria-label="Hapus drop">
-            🗑️
-          </button>
-        </div>
-      </div>
-
-      {drop.type === 'text' && <div className="item-text-body">{drop.content}</div>}
+    <article
+      className="overflow-hidden rounded-[18px] border border-line bg-surface shadow-card [animation:card-in_180ms_ease-out]"
+      data-testid="drop-card"
+      aria-label={drop.type === 'text' ? 'Drop teks' : `${drop.type === 'image' ? 'Gambar' : 'Berkas'} ${name}`}
+    >
+      {drop.type === 'text' && <TextBody content={drop.content ?? ''} />}
 
       {drop.type === 'image' && (
         <>
-          <div className="item-image-wrapper">
-            {signedUrl.data ? (
-              <img src={signedUrl.data} alt={drop.file_name || 'Gambar'} loading="lazy" onClick={onOpenImage} />
-            ) : (
-              <div className="item-image-placeholder" aria-busy={signedUrl.isPending}>
-                {signedUrl.isError ? 'Gambar tidak bisa dimuat' : 'Memuat gambar...'}
-              </div>
-            )}
-          </div>
-          {drop.content && <div className="item-text-body" style={{ borderLeftColor: 'var(--success)' }}>{drop.content}</div>}
+          {signedUrl.data && !imgFailed ? (
+            <button type="button" onClick={onOpenImage} className="block w-full bg-subtle" aria-label={`Buka ${name} di tab baru`}>
+              <img src={signedUrl.data} alt={name} loading="lazy" onError={() => setImgFailed(true)} className="max-h-[520px] w-full object-cover" />
+            </button>
+          ) : (
+            <div className="grid aspect-[4/3] place-items-center bg-subtle text-sm text-muted" aria-busy={signedUrl.isPending}>
+              {signedUrl.isError || imgFailed ? (
+                <span className="flex flex-col items-center gap-2"><ImageOff size={22} aria-hidden="true" />Gambar tidak bisa dimuat</span>
+              ) : (
+                <LoaderCircle size={22} className="animate-spin" aria-label="Memuat gambar" />
+              )}
+            </div>
+          )}
+          {drop.content && <p className="px-4 pt-3 text-sm whitespace-pre-wrap text-muted">{drop.content}</p>}
         </>
       )}
 
       {drop.type === 'file' && (
-        <div className="item-file-wrapper">
-          <div className="file-icon" aria-hidden="true">📄</div>
-          <div className="file-info">
-            <div className="file-name" title={drop.file_name ?? ''}>{drop.file_name}</div>
-            <div className="file-size">{drop.file_size ? formatBytes(drop.file_size) : ''}</div>
+        <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+          <span className="grid h-13 w-11 shrink-0 place-items-center rounded-xl bg-accent-tint text-accent" aria-hidden="true">
+            {KIND_ICON[fileKind(name)]}
+          </span>
+          <div className="min-w-0">
+            <p className="line-clamp-2 text-[15px] font-semibold [overflow-wrap:anywhere]" title={name}>{name}</p>
+            <p className="text-[13px] text-muted">
+              {formatBytes(drop.file_size)}
+              {fileExtension(name) && ` · ${fileExtension(name).toUpperCase()}`}
+            </p>
           </div>
         </div>
       )}
+
+      <footer className="flex items-center gap-1 border-t border-line py-1.5 pr-1.5 pl-4">
+        <time
+          dateTime={drop.created_at}
+          title={`${fullDate(drop.created_at)}${drop.type === 'image' && drop.file_size ? ` · ${formatBytes(drop.file_size)}` : ''}`}
+          className="min-w-0 flex-1 truncate text-xs text-dim"
+        >
+          {formatTime(drop.created_at)}
+        </time>
+        {drop.type === 'text' && (
+          <IconButton label="Salin teks" onClick={onCopyText}>
+            <Copy size={17} />
+          </IconButton>
+        )}
+        {drop.type === 'image' && (
+          <IconButton label="Salin gambar" onClick={onCopyImage} disabled={copying}>
+            {copying ? <LoaderCircle size={17} className="animate-spin" /> : <ClipboardCopy size={17} />}
+          </IconButton>
+        )}
+        {drop.type !== 'text' && (
+          <IconButton label="Unduh" onClick={onDownload}>
+            <Download size={17} />
+          </IconButton>
+        )}
+        <IconButton label="Hapus drop" variant="danger" onClick={() => onDelete(drop)}>
+          <Trash2 size={17} />
+        </IconButton>
+      </footer>
     </article>
   );
 }

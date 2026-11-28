@@ -24,17 +24,21 @@ Dibuat khusus untuk mengatasi keterbatasan AirDrop yang sering diblokir kebijaka
 
 ## 🛠️ Tech Stack & Arsitektur
 
-- **Frontend:** React 19 + TypeScript (strict) + Vite 6, TanStack Query 5 (data & cache), Tailwind CSS v4
+- **Frontend:** React 19 + TypeScript (strict) + Vite 6, TanStack Query 5 (data & cache), Tailwind CSS v4, ikon lucide-react
+- **Desain:** konsep "Papan Kartu" (grid kartu masonry, tema terang/gelap mengikuti OS, DM Sans) — mockup di [`docs/design/fase3/`](docs/design/fase3/)
 - **Database & Realtime:** [Supabase](https://supabase.com) (PostgreSQL + Realtime + Auth)
 - **File Storage:** Supabase Storage (bucket privat `drop-files`, berkas di folder `<user_id>/`, dibuka lewat signed URL)
 - **Hosting:** [Netlify](https://netlify.com) (build `npm run build`, publish `dist/`)
-- **Uji:** Vitest (unit) + Playwright (`e2e/smoke.mjs`)
+- **Uji:** Vitest (unit), Playwright (`e2e/smoke.mjs` fungsi, `e2e/visual.mjs` visual + axe-core WCAG 2.1 AA)
 
 ```
 src/
-  lib/        config, supabase (data layer bertipe), queries (TanStack + realtime), dropUtils, format, clipboard
+  lib/        config, supabase (data layer bertipe), queries (TanStack + realtime), dropUtils, format,
+              presentation (linkify, jenis berkas, masonry), clipboard, theme
   hooks/      useComposer (kirim), usePendingDeletes (hapus + batal 5 detik), useGlobalPaste
-  components/ LoginScreen, QuickDropApp, AppHeader, StorageMeter, Composer, DropCard, Toasts
+  components/ LoginScreen, QuickDropApp, AppHeader, StorageTile, Composer, DropGrid, DropCard, Toasts
+  ui/         Button/IconButton, Logo
+  styles/     tokens.css (warna terang/gelap), index.css (Tailwind + @theme)
   types/      database.ts (hasil generate: npm run types:db)
 ```
 

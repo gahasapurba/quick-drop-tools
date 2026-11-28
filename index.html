@@ -2,11 +2,24 @@
 <html lang="id">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#0b0f19">
-  <title>QuickDrop — Cross-Device Cloud Clipboard</title>
-  <meta name="description" content="Kirim teks, copy gambar, dan transfer file instan antar device beda jaringan via Supabase Realtime">
+  <meta name="theme-color" content="#faf8f5">
+  <title>QuickDrop — Clipboard Lintas Perangkat</title>
+  <meta name="description" content="Kirim teks, gambar, dan berkas antar laptop & HP secara instan, meskipun beda jaringan.">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script>
+    // Pasang tema sebelum render agar tidak berkedip (sama dengan src/lib/theme.ts)
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('qd_theme_choice'); } catch (e) {}
+      if (t !== 'light' && t !== 'dark') t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
 </head>
 <body>
   <div id="root"></div>

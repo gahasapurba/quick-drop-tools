@@ -45,13 +45,13 @@ export function usePendingDeletes() {
       }, UNDO_MS);
       timers.current.set(batch, timer);
 
-      showActionToast(message, 'Batal ↩️', () => {
+      showActionToast(message, 'Batal', () => {
         const pending = timers.current.get(batch);
         if (!pending) return; // sudah terhapus
         clearTimeout(pending);
         timers.current.delete(batch);
         unhide(ids);
-        showToast(drops.length > 1 ? '✅ Pembersihan dibatalkan!' : '✅ Penghapusan dibatalkan!', 'info');
+        showToast(drops.length > 1 ? 'Pembersihan dibatalkan' : 'Penghapusan dibatalkan', 'info');
       }, UNDO_MS);
     },
     [client, showActionToast, showToast, unhide]

@@ -17,3 +17,6 @@ backups/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Hasil uji visual (tangkapan layar)
+e2e/out/

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { ComposerState } from './useComposer';
 import { useToast } from '../components/Toasts';
 
-/** Cmd/Ctrl+V di mana saja (di luar kolom isian): gambar → tab berkas, teks → kotak teks. */
+/** Cmd/Ctrl+V di mana saja (di luar kolom isian): gambar → lampiran, teks → kotak teks. */
 export function useGlobalPaste(composer: ComposerState) {
   const { showToast } = useToast();
   const latest = useRef(composer);
@@ -19,22 +19,20 @@ export function useGlobalPaste(composer: ComposerState) {
         .map((item) => item.getAsFile())
         .filter((f): f is File => Boolean(f));
 
-      const { setTab, addFiles, setText } = latest.current;
+      const { addFiles, setText } = latest.current;
       if (images.length > 0) {
         e.preventDefault();
-        setTab('file');
         addFiles(images);
-        showToast(`📸 ${images.length} gambar terdeteksi dari clipboard!`, 'success');
+        showToast(images.length === 1 ? 'Gambar dari clipboard dilampirkan' : `${images.length} gambar dari clipboard dilampirkan`, 'success');
         return;
       }
 
       const pasted = e.clipboardData.getData('text');
       if (pasted) {
         e.preventDefault();
-        setTab('text');
         setText(pasted);
         requestAnimationFrame(() => document.getElementById('dropText')?.focus());
-        showToast('📋 Teks di-paste ke box input', 'success');
+        showToast('Teks ditempel ke kotak kirim', 'info');
       }
     }
     window.addEventListener('paste', onPaste);

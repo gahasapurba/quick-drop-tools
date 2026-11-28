@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum status perombakan QuickDrop agar pekerjaan bisa dilanjutkan dari perangkat lain (atau sesi AI baru) tanpa kehilangan konteks. **Tidak berisi rahasia**; kredensial disimpan di `.env` lokal (tidak ikut Git).
 
-Terakhir diperbarui: 28 November 2026 (Fase 0, 1 & 2 selesai).
+Terakhir diperbarui: 28 November 2026 (Fase 0–3 selesai).
 
 ---
 
@@ -12,8 +12,8 @@ Terakhir diperbarui: 28 November 2026 (Fase 0, 1 & 2 selesai).
 2. Pastikan `.env` ada di root repo dengan: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_MGMT_TOKEN` (token akun Supabase yang sama dengan Bapekkris), `BACKUP_PASSPHRASE`, `QD_OWNER_EMAIL`, `QD_OWNER_PASSWORD`.
 3. `npm install`, lalu `npm run build` (typecheck + build) dan `npm test` (unit).
 4. Jalankan lokal: `npm run dev` (http://localhost:5173) atau `npm start` / `./start.sh` (sajikan `dist/` di http://localhost:3333; hanya berkas di `dist/`).
-5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser).
-6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **7. Langkah berikutnya**.
+5. Uji e2e (sekali `npx playwright install chromium`): dengan server di :3333, `npm run test:e2e` (tambahkan `CHECK_RLS=1` untuk uji akses anon, `BASE_URL=https://quick-drop-gahasa.netlify.app` untuk produksi, `HEADED=1` untuk melihat browser). Audit visual + aksesibilitas 4 matriks: `node e2e/visual.mjs` (tangkapan layar ke `e2e/out/`, diabaikan Git).
+6. Untuk AI (Claude Code): baca dokumen ini, lalu lanjutkan dari bagian **8. Langkah berikutnya**.
 
 ---
 
@@ -89,10 +89,18 @@ Kondisi sebelumnya: policy `FOR ALL` untuk anon di `drops` dan `storage.objects`
 - Lokal: `server.cjs` menyajikan `dist/` saja (path traversal & dotfile → 404, fallback SPA); `start.sh` memakai folder skripnya sendiri (bukan path laptop kantor lama) dan build otomatis bila `dist/` belum ada. `@netlify/blobs` (tak dipakai) dihapus.
 - Uji: `npm test` 29 uji unit; `npm run test:e2e` 20 skenario (+7 dengan `CHECK_RLS=1`), kini termasuk paste global, Batal hapus, sinkron dua perangkat (kirim & hapus via realtime). Semua lolos terhadap build produksi lokal → database produksi; jumlah data kembali semula.
 
-## 7. Langkah berikutnya
+## 7. Fase 3 — Redesign ✅ SELESAI (28 Nov 2026)
 
-### Fase 3 — Redesign UI
-- Tema terang & gelap, aksesibilitas (tombol berlabel, fokus, kontras AA, `user-scalable` tidak dimatikan), kurangi emoji.
+**Konsep disetujui pemilik: C "Papan Kartu"** (dari tiga mockup: A Utilitas Bersih, B Percakapan, C Papan Kartu) — `docs/design/fase3/mockup.html` (`?c=A|B|C&theme=light|dark`) + 12 PNG web/ponsel terang/gelap. Sengaja berbeda dari Bapekkris (editorial) dan CNT (dashboard).
+- Fondasi: `src/styles/tokens.css` (hex, terang/gelap, latar krem hangat `#faf8f5` / `#121110`, aksen oranye), dipetakan ke Tailwind di `src/styles/index.css` (`@theme inline`: page, surface, subtle, line, ink, muted, dim, accent*, tile*, ok/warn/danger). Kini **dengan preflight**; `legacy.css` dihapus. Font DM Sans + Geist Mono, ikon `lucide-react`.
+- Kontras AA: oranye mockup `#e8590c` + teks putih hanya ±3,6:1 → tombol/tautan memakai `--accent` `#c2410c` (5,2:1); `#e8590c` hanya dekoratif (`--accent-soft`: logo, bar). `--dim` digelapkan.
+- Tema mengikuti OS sampai dipilih (`src/lib/theme.ts`, kunci `qd_theme_choice`, skrip pre-paint di `index.html`, `meta theme-color` ikut).
+- Tata letak: header (logo, status realtime, email, tema, sinkron, Keluar) → kotak kirim bergaris putus + tile penyimpanan gelap (≥1024px berdampingan; ponsel bertumpuk, tile jadi baris) → Riwayat + filter Semua/Teks/Gambar/Berkas + Bersihkan → grid kartu masonry 3/2/1 kolom (`columnsForWidth`), dibagi bergiliran (`distributeColumns`) agar urutan baca tetap kronologis.
+- Perubahan perilaku: kotak kirim tanpa tab — teks dan lampiran dikirim bersamaan; tombol "Foto" (`accept=image/*`, kamera/galeri di HP); pratinjau lampiran (ditandai merah bila > 50 MB) bisa digeser; "Bersihkan" mengikuti filter aktif (mis. hanya gambar); teks panjang dipotong 10 baris + "Tampilkan semua"; tautan http(s) di teks bisa diklik (`linkify`, `rel=noopener noreferrer`); ikon berkas sesuai jenis; waktu relatif tak ambigu ("Baru saja", "5 mnt lalu", "3 jam lalu", "Kemarin 21.07", "28 Nov, 09.41" — dulu "10d lalu" = 10 detik); ukuran gambar di tooltip waktu; toast di bawah tengah (maks 4) dengan tombol "Batal"; emoji di UI diganti ikon.
+- Aksesibilitas: semua tombol ikon berlabel (`IconButton` mewajibkan `label`), `aria-pressed` filter, progressbar penyimpanan ber-`aria-valuetext`, `aria-live` toast, fokus terlihat, `prefers-reduced-motion`, safe-area iPhone.
+- Verifikasi: `e2e/visual.mjs` — 4 matriks (Web 1366×900, iPhone 17 Pro Max 440×956 @3×, terang/gelap) × login/aplikasi/kotak kirim berlampiran: **axe-core WCAG 2.1 AA 0 pelanggaran**, 0 scroll horizontal, 0 elemen keluar layar, 0 target sentuh < 24px. Temuan yang diperbaiki: tombol "Tampilkan semua" 20px, footer kartu gambar terpotong di ponsel, kotak kirim melebar karena lampiran (item grid perlu `min-w-0`). `npm test` 54 uji (lolos di 4 zona waktu), `npm run test:e2e` 20 (+7 `CHECK_RLS`).
+
+## 8. Langkah berikutnya
 
 ### Fase 4 — Fitur (usulan)
 - Kedaluwarsa otomatis drop (mis. 7/30 hari) + pembersihan storage terjadwal, pin drop permanen.
