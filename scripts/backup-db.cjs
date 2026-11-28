@@ -12,9 +12,9 @@ const { execSync } = require('child_process');
 const { resolveSupabaseAdmin } = require('./supabase-admin.cjs');
 
 const BUCKET = 'drop-files';
-const TABLES = ['drops'];
-// Stable paging needs an order
-const ORDER_BY = {};
+const TABLES = ['drops', 'user_settings'];
+// Stable paging needs an order; tables without an `id` column use their primary key
+const ORDER_BY = { user_settings: 'owner_id' };
 const PAGE_SIZE = 1000;
 const WARN_MB = 800; // Supabase Free Tier storage: 1 GB
 const CRIT_MB = 950;

@@ -9,8 +9,8 @@ const fs = require('fs');
 const path = require('path');
 const { resolveSupabaseAdmin } = require('./supabase-admin.cjs');
 
-const RESTORE_ORDER = ['drops'];
-const CONFLICT_KEY = {};
+const RESTORE_ORDER = ['drops', 'user_settings'];
+const CONFLICT_KEY = { user_settings: 'owner_id' };
 const BATCH = 500;
 
 async function run() {

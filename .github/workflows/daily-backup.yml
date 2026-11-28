@@ -17,10 +17,17 @@ on:
         required: false
         default: 'Manual User Run'
 
+# Token Actions seminimal mungkin; actions:write hanya untuk langkah keepalive di bawah
+permissions:
+  contents: read
+
 jobs:
   backup:
     name: Backup Supabase Database & Storage (QuickDrop)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
 
     steps:
       - name: Checkout Repository
@@ -100,3 +107,12 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
+
+      # GitHub mematikan workflow terjadwal di repo yang 60 hari tanpa aktivitas. Mengaktifkan ulang
+      # workflow ini lewat API setiap kali berjalan mereset hitungan itu, jadi backup harian tidak
+      # berhenti diam-diam saat repo lama tidak disentuh.
+      - name: Keepalive jadwal backup
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/daily-backup.yml/enable"

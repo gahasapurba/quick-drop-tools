@@ -12,13 +12,16 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 concurrency:
   group: purge-expired
   cancel-in-progress: false
 
 jobs:
   purge:
-    name: Hapus drop kedaluwarsa (tidak di-pin)
+    name: Hapus drop kedaluwarsa & rekonsiliasi storage
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
