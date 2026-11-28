@@ -8,6 +8,7 @@
 // Bekerja pada database produksi: hanya membuat & menghapus drop bertanda "UJI OTOMATIS",
 // tidak pernah menekan "Bersihkan Semua", dan membandingkan jumlah baris sebelum/sesudah.
 // Kredensial dibaca dari .env (QD_OWNER_EMAIL, QD_OWNER_PASSWORD, VITE_SUPABASE_*, SUPABASE_MGMT_TOKEN).
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
@@ -64,6 +65,21 @@ async function anonChecks() {
   check('bucket drop-files privat, batas 50 MB', bucket.public === false && Number(bucket.file_size_limit) === 52428800);
   const signup = await fetch(`${SUPABASE_URL}/auth/v1/signup`, { method: 'POST', headers: h, body: JSON.stringify({ email: `uji-otomatis-${Date.now()}@example.com`, password: 'UjiOtomatis12345' }) });
   check('pendaftaran akun publik ditutup', !signup.ok, `HTTP ${signup.status}`);
+}
+
+/** Hapus satu kartu lewat menu ⋯ → Hapus. */
+async function deleteCard(page, card) {
+  await card.getByRole('button', { name: 'Aksi lain' }).click();
+  await page.getByRole('menuitem', { name: 'Hapus' }).click();
+}
+
+let ownerId = null;
+let origRetention; // undefined = belum dibaca; { exists, days }
+
+async function restoreRetention() {
+  if (!origRetention || !ownerId) return;
+  if (origRetention.exists) await sql(`update public.user_settings set retention_days = ${origRetention.days ?? 'null'} where owner_id = '${ownerId}'`);
+  else await sql(`delete from public.user_settings where owner_id = '${ownerId}'`);
 }
 
 const browser = await chromium.launch({ headless: !process.env.HEADED });
@@ -127,15 +143,86 @@ try {
   const textRow = (await sql(`select owner_id is not null owned from public.drops where content = '${MARK}'`))[0];
   check('drop teks tersimpan dengan owner_id', textRow?.owned === true);
 
-  // Kirim gambar
   // Hapus lalu Batal: drop harus kembali dan tetap ada di database
-  await textCard.getByRole('button', { name: 'Hapus drop' }).click();
+  await deleteCard(page, textCard);
   await textCard.waitFor({ state: 'detached', timeout: 5000 });
   await page.getByRole('button', { name: 'Batal', exact: true }).click();
   await textCard.waitFor({ timeout: 5000 });
   await page.waitForTimeout(6000);
   const stillThere = (await sql(`select count(*)::int n from public.drops where content = '${MARK}'`))[0].n;
   check('Batal mengembalikan drop (tidak terhapus)', await textCard.count() === 1 && stillThere === 1);
+
+  // ---------- Fase 4 ----------
+  const meta = (await sql(`select device, owner_id::text owner from public.drops where content = '${MARK}'`))[0];
+  ownerId = meta.owner;
+  const cardDevice = await textCard.getByTestId('drop-device').textContent();
+  check('label perangkat tersimpan & tampil di kartu', Boolean(meta.device) && cardDevice === meta.device, String(meta.device));
+
+  // Sematkan → pindah ke "Disematkan" & tersimpan; lepas → kembali
+  const pinnedSection = page.getByRole('region', { name: /Disematkan/ });
+  await textCard.getByRole('button', { name: 'Aksi lain' }).click();
+  await page.getByRole('menuitem', { name: 'Sematkan' }).click();
+  await pinnedSection.locator('[data-testid="drop-card"]', { hasText: MARK }).waitFor({ timeout: 10000 });
+  const pinnedDb = (await sql(`select pinned from public.drops where content = '${MARK}'`))[0].pinned;
+  check('sematkan: drop pindah ke bagian Disematkan & pinned=true', pinnedDb === true);
+  await textCard.getByRole('button', { name: 'Aksi lain' }).click();
+  await page.getByRole('menuitem', { name: 'Lepas sematan' }).click();
+  await page.waitForFunction((m) => ![...document.querySelectorAll('section[aria-labelledby="pinned-title"] [data-testid="drop-card"]')].some((c) => c.textContent.includes(m)), MARK, { timeout: 10000 });
+  check('lepas sematan: kembali ke riwayat', (await sql(`select pinned from public.drops where content = '${MARK}'`))[0].pinned === false && await textCard.count() === 1);
+
+  // Edit teks (+ perangkat kedua menerima perubahan via realtime)
+  const EDITED = `${MARK} (diedit)`;
+  await textCard.getByRole('button', { name: 'Aksi lain' }).click();
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
+  await page.fill('#editContent', EDITED);
+  await page.getByRole('button', { name: 'Simpan' }).click();
+  await page.locator('[data-testid="drop-card"]', { hasText: '(diedit)' }).waitFor({ timeout: 10000 });
+  const editedDb = (await sql(`select content, updated_at is not null edited from public.drops where content like '${MARK}%' and type = 'text'`))[0];
+  check('edit teks tersimpan (updated_at terisi, label "diedit")', editedDb.content === EDITED && editedDb.edited && (await textCard.textContent()).includes('diedit'));
+  await page2.locator('[data-testid="drop-card"]', { hasText: '(diedit)' }).waitFor({ timeout: 15000 }).catch(() => {});
+  check('perangkat kedua menerima hasil edit via realtime', await page2.locator('[data-testid="drop-card"]', { hasText: '(diedit)' }).count() === 1);
+
+  // Cari (di server) + filter
+  await page.getByLabel('Cari di riwayat').fill('(diedit)');
+  await page.getByText(/hasil untuk/).waitFor({ timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="drop-card"]').length === 1, null, { timeout: 10000 });
+  check('cari menemukan drop yang cocok saja', await textCard.count() === 1);
+  await page.getByRole('button', { name: 'Gambar', exact: true }).click();
+  await page.getByText('Tidak ditemukan').waitFor({ timeout: 10000 });
+  check('cari + filter Gambar → tidak ditemukan', await page.locator('[data-testid="drop-card"]').count() === 0);
+  await page.getByRole('button', { name: 'Semua', exact: true }).click();
+  await page.getByLabel('Hapus pencarian').click();
+
+  // Muat lebih banyak: 41 drop uji lama (diisi langsung di DB, ditandai)
+  await sql(`insert into public.drops (type, content, owner_id, created_at) select 'text', '${MARK} massal ' || g, '${ownerId}', now() - interval '1 day' - (g || ' minutes')::interval from generate_series(1, 40) g`);
+  await sql(`insert into public.drops (type, content, owner_id, created_at) values ('text', '${MARK} hampir kedaluwarsa', '${ownerId}', now() - interval '6 days 12 hours')`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Muat lebih banyak' }).waitFor({ timeout: 15000 });
+  const firstPage = await page.locator('[data-testid="drop-card"]').count();
+  await page.getByRole('button', { name: 'Muat lebih banyak' }).click();
+  await page.locator('[data-testid="drop-card"]', { hasText: 'hampir kedaluwarsa' }).waitFor({ timeout: 15000 });
+  check('muat lebih banyak memuat halaman berikutnya', (await page.locator('[data-testid="drop-card"]').count()) > firstPage);
+
+  // Pengaturan masa simpan → 7 hari: drop 6,5 hari diberi peringatan; dikembalikan setelah uji
+  const settingsRow = await sql(`select retention_days from public.user_settings where owner_id = '${ownerId}'`);
+  origRetention = settingsRow.length ? { exists: true, days: settingsRow[0].retention_days } : { exists: false, days: null };
+  await page.getByRole('button', { name: 'Pengaturan' }).click();
+  await page.getByRole('radio', { name: /7 hari/ }).click();
+  await page.waitForFunction(() => document.querySelector('[role="radio"][aria-checked="true"]')?.textContent.includes('7 hari'), null, { timeout: 10000 });
+  const savedDays = (await sql(`select retention_days from public.user_settings where owner_id = '${ownerId}'`))[0]?.retention_days;
+  await page.getByRole('button', { name: 'Selesai' }).click();
+  const warned = page.locator('[data-testid="drop-card"]', { hasText: 'hampir kedaluwarsa' }).getByText(/Terhapus otomatis dalam 1 hari/);
+  check('masa simpan 7 hari tersimpan & peringatan kedaluwarsa tampil', savedDays === 7 && await warned.count() === 1, `retention=${savedDays}`);
+
+  // Skrip purge (dry run): drop 8 hari yang tidak di-pin terhitung kedaluwarsa, drop pin tidak
+  await sql(`update public.drops set created_at = now() - interval '8 days' where content = '${MARK} hampir kedaluwarsa'`);
+  const dry = spawnSync('node', ['scripts/purge-expired.cjs', '--dry-run'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  const expiredCount = Number(dry.stdout.match(/kedaluwarsa: (\d+)/)?.[1] ?? -1);
+  check('purge (dry run) menghitung drop kedaluwarsa tanpa menghapus', dry.status === 0 && expiredCount >= 1 && (await sql(`select count(*)::int n from public.drops where content = '${MARK} hampir kedaluwarsa'`))[0].n === 1, `kedaluwarsa=${expiredCount}`);
+  await restoreRetention();
+  await sql(`delete from public.drops where content like '${MARK} massal %' or content = '${MARK} hampir kedaluwarsa'`);
+  await page.reload({ waitUntil: 'networkidle' });
+  await textCard.waitFor({ timeout: 15000 });
 
   await page.setInputFiles('[data-testid="file-input"]', { name: IMG_NAME, mimeType: 'image/png', buffer: PNG });
   await page.click('#sendDropBtn');
@@ -159,10 +246,10 @@ try {
   // Hapus hanya item uji (kontainer terkecil berisi tepat satu penanda)
   for (const [label, card] of [['teks', textCard], ['gambar', imgCard]]) {
     if (await card.count() !== 1) throw new Error(`Kartu uji ${label} tidak unik — hapus dibatalkan`);
-    await card.getByRole('button', { name: 'Hapus drop' }).click();
+    await deleteCard(page, card);
   }
   await page.waitForTimeout(7000);
-  const leftover = (await sql(`select count(*)::int n from public.drops where content = '${MARK}' or file_name = '${IMG_NAME}'`))[0].n;
+  const leftover = (await sql(`select count(*)::int n from public.drops where content like '${MARK}%' or file_name = '${IMG_NAME}'`))[0].n;
   const leftFile = imgRow?.file_path ? (await sql(`select count(*)::int n from storage.objects where bucket_id='drop-files' and name = '${imgRow.file_path}'`))[0].n : 0;
   check('hapus drop uji (baris + berkas storage)', leftover === 0 && leftFile === 0, `${leftover} baris, ${leftFile} berkas tersisa`);
 
@@ -187,6 +274,8 @@ try {
   await sql(`delete from storage.objects where bucket_id='drop-files' and name like '%uji-otomatis%'`).catch(() => {});
   await sql(`delete from public.drops where content like '${MARK}%' or file_name = '${IMG_NAME}'`).catch(() => {});
 } finally {
+  await restoreRetention().catch(() => {});
+  await sql(`delete from public.drops where content like '${MARK}%'`).catch(() => {});
   await browser.close();
 }
 

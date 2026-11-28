@@ -3,7 +3,7 @@ import { Inbox } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { columnsForWidth, distributeColumns } from '../lib/presentation';
 import type { Drop } from '../lib/supabase';
-import { DropCard } from './DropCard';
+import { DropCard, type DropActions } from './DropCard';
 
 /** Lebar wadah → jumlah kolom (ResizeObserver). */
 function useColumns() {
@@ -23,30 +23,28 @@ function useColumns() {
 
 interface Props {
   drops: Drop[];
-  onDelete: (drop: Drop) => void;
-  /** Riwayat kosong karena filter (bukan karena belum ada drop). */
-  filtered: boolean;
+  actions: DropActions;
+  /** Pesan bila kosong; null = jangan tampilkan apa pun saat kosong. */
+  empty: { title: string; hint: string } | null;
 }
 
-export function DropGrid({ drops, onDelete, filtered }: Props) {
+export function DropGrid({ drops, actions, empty }: Props) {
   const { ref, columns } = useColumns();
 
   return (
     <div ref={ref}>
       {drops.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-line-strong px-6 py-14 text-center">
+        empty && <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-line-strong px-6 py-14 text-center">
           <Inbox size={28} className="text-dim" aria-hidden="true" />
-          <p className="font-semibold">{filtered ? 'Tidak ada drop jenis ini' : 'Belum ada drop'}</p>
-          <p className="max-w-xs text-sm text-muted">
-            {filtered ? 'Pilih "Semua" untuk melihat seluruh riwayat.' : 'Ketik teks atau kirim foto dari HP — langsung muncul di semua perangkatmu.'}
-          </p>
+          <p className="font-semibold">{empty.title}</p>
+          <p className="max-w-xs text-sm text-muted">{empty.hint}</p>
         </div>
       ) : (
         <div className={clsx('grid items-start gap-2.5 sm:gap-4')} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
           {distributeColumns(drops, columns).map((col, i) => (
             <div key={i} className="flex min-w-0 flex-col gap-2.5 sm:gap-4">
               {col.map((drop) => (
-                <DropCard key={drop.id} drop={drop} onDelete={onDelete} />
+                <DropCard key={drop.id} drop={drop} {...actions} />
               ))}
             </div>
           ))}

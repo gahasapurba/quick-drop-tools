@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { LogOut, Moon, RefreshCw, Sun } from 'lucide-react';
+import { LogOut, Moon, RefreshCw, Settings, Sun } from 'lucide-react';
 import type { RealtimeStatus } from '../lib/queries';
 import type { Theme } from '../lib/theme';
 import { Button, IconButton } from '../ui/Button';
@@ -18,10 +18,11 @@ interface Props {
   theme: Theme;
   onToggleTheme: () => void;
   onSync: () => void;
+  onOpenSettings: () => void;
   onSignOut: () => void;
 }
 
-export function AppHeader({ email, status, syncing, theme, onToggleTheme, onSync, onSignOut }: Props) {
+export function AppHeader({ email, status, syncing, theme, onToggleTheme, onSync, onOpenSettings, onSignOut }: Props) {
   const s = STATUS[status];
   return (
     <header className="flex items-center gap-3 sm:gap-4">
@@ -41,6 +42,9 @@ export function AppHeader({ email, status, syncing, theme, onToggleTheme, onSync
       </IconButton>
       <IconButton label="Sinkron ulang" onClick={onSync} disabled={syncing}>
         <RefreshCw size={18} className={clsx(syncing && 'animate-spin')} />
+      </IconButton>
+      <IconButton label="Pengaturan" onClick={onOpenSettings}>
+        <Settings size={18} />
       </IconButton>
       <Button icon={<LogOut size={16} />} onClick={onSignOut} title="Keluar dari QuickDrop di perangkat ini" collapseLabel>
         Keluar

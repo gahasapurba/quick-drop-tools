@@ -1,8 +1,17 @@
-import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import type { Session } from '@supabase/supabase-js';
 import { useEffect, useRef, useState } from 'react';
-import { SIGNED_URL_TTL } from './config';
-import { createSignedUrl, fetchDrops, fetchFileSizes, supabase, type Drop } from './supabase';
+import { FEED_LIMIT, SIGNED_URL_TTL } from './config';
+import {
+  createSignedUrl,
+  fetchDropsPage,
+  fetchDropStats,
+  fetchPinnedDrops,
+  fetchRetentionDays,
+  supabase,
+  type Drop,
+  type FeedParams
+} from './supabase';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,10 +20,16 @@ export const queryClient = new QueryClient({
 });
 
 export const dropKeys = {
-  feed: ['drops', 'feed'] as const,
-  sizes: ['drops', 'sizes'] as const,
+  all: ['drops'] as const,
+  feedRoot: ['drops', 'feed'] as const,
+  feed: (p: FeedParams) => ['drops', 'feed', p.type, p.q.trim()] as const,
+  pinned: ['drops', 'pinned'] as const,
+  stats: ['drops', 'stats'] as const,
+  settings: ['settings'] as const,
   signedUrl: (path: string) => ['signed-url', path] as const
 };
+
+type Feed = InfiniteData<Drop[], string | undefined>;
 
 // ---------- Sesi ----------
 
@@ -34,28 +49,27 @@ export function useSession(): Session | null | undefined {
   return session;
 }
 
-// ---------- Drops ----------
+// ---------- Data ----------
 
-export function useDrops() {
-  return useQuery({ queryKey: dropKeys.feed, queryFn: fetchDrops });
+export function useFeed(params: FeedParams) {
+  return useInfiniteQuery({
+    queryKey: dropKeys.feed(params),
+    queryFn: ({ pageParam }) => fetchDropsPage(params, pageParam),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last) => (last.length === FEED_LIMIT ? last[last.length - 1].created_at : undefined)
+  });
 }
 
-export function useFileSizes() {
-  return useQuery({ queryKey: dropKeys.sizes, queryFn: fetchFileSizes });
+export function usePinned() {
+  return useQuery({ queryKey: dropKeys.pinned, queryFn: fetchPinnedDrops });
 }
 
-/** Tambahkan drop ke riwayat (dari hasil insert sendiri atau realtime), tanpa duplikat. */
-export function addDropToCache(client: QueryClient, drop: Drop): void {
-  client.setQueryData<Drop[]>(dropKeys.feed, (prev = []) =>
-    prev.some((d) => d.id === drop.id) ? prev : [drop, ...prev]
-  );
-  if (drop.file_size) client.invalidateQueries({ queryKey: dropKeys.sizes });
+export function useDropStats() {
+  return useQuery({ queryKey: dropKeys.stats, queryFn: fetchDropStats });
 }
 
-export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
-  const gone = new Set(ids);
-  client.setQueryData<Drop[]>(dropKeys.feed, (prev = []) => prev.filter((d) => !gone.has(d.id)));
-  client.invalidateQueries({ queryKey: dropKeys.sizes });
+export function useRetention() {
+  return useQuery({ queryKey: dropKeys.settings, queryFn: fetchRetentionDays, staleTime: 5 * 60_000 });
 }
 
 /** Signed URL bucket privat; diperbarui sebelum kedaluwarsa. */
@@ -68,6 +82,53 @@ export function useSignedUrl(path: string | null) {
     gcTime: (SIGNED_URL_TTL - 5 * 60) * 1000,
     refetchOnWindowFocus: false
   });
+}
+
+// ---------- Pembaruan cache (hasil aksi sendiri & realtime) ----------
+
+function feedMatches(key: readonly unknown[], drop: Drop): boolean {
+  const [, , type, q] = key as [string, string, string, string];
+  return q === '' && (type === 'all' || type === drop.type);
+}
+
+/** Drop baru: tampil di daftar pin atau di halaman pertama riwayat yang cocok (tanpa duplikat). */
+export function addDropToCache(client: QueryClient, drop: Drop): void {
+  if (drop.pinned) {
+    client.setQueryData<Drop[]>(dropKeys.pinned, (prev) => (prev && !prev.some((d) => d.id === drop.id) ? [drop, ...prev] : prev));
+  } else {
+    for (const [key, data] of client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot })) {
+      if (!data || !feedMatches(key, drop) || data.pages.some((p) => p.some((d) => d.id === drop.id))) continue;
+      client.setQueryData<Feed>(key, { ...data, pages: [[drop, ...data.pages[0]], ...data.pages.slice(1)] });
+    }
+    // Hasil pencarian yang sedang terbuka dimuat ulang
+    client.invalidateQueries({ queryKey: dropKeys.feedRoot, predicate: (q) => (q.queryKey[3] as string) !== '' });
+  }
+  client.invalidateQueries({ queryKey: dropKeys.stats });
+}
+
+function mapAll(client: QueryClient, fn: (list: Drop[]) => Drop[]): void {
+  client.setQueryData<Drop[]>(dropKeys.pinned, (prev) => (prev ? fn(prev) : prev));
+  client.setQueriesData<Feed>({ queryKey: dropKeys.feedRoot }, (data) => (data ? { ...data, pages: data.pages.map(fn) } : data));
+}
+
+export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
+  const gone = new Set(ids);
+  mapAll(client, (list) => list.filter((d) => !gone.has(d.id)));
+  client.invalidateQueries({ queryKey: dropKeys.stats });
+}
+
+/** Drop diedit/di-pin. Pindah antara "Disematkan" dan riwayat → muat ulang keduanya. */
+export function replaceDropInCache(client: QueryClient, drop: Drop): void {
+  const known = [...(client.getQueryData<Drop[]>(dropKeys.pinned) ?? []), ...client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot }).flatMap(([, d]) => d?.pages.flat() ?? [])];
+  const before = known.find((d) => d.id === drop.id);
+  mapAll(client, (list) => list.map((d) => (d.id === drop.id ? drop : d)));
+  if (!before || before.pinned !== drop.pinned) client.invalidateQueries({ queryKey: dropKeys.all, refetchType: 'active' });
+}
+
+export function findCachedDrop(client: QueryClient, id: string): Drop | undefined {
+  return [...(client.getQueryData<Drop[]>(dropKeys.pinned) ?? []), ...client.getQueriesData<Feed>({ queryKey: dropKeys.feedRoot }).flatMap(([, d]) => d?.pages.flat() ?? [])].find(
+    (d) => d.id === id
+  );
 }
 
 // ---------- Realtime ----------
@@ -85,9 +146,12 @@ export function useRealtimeDrops(userId: string, onInsert: (drop: Drop) => void)
       .channel(`drops-${userId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'drops' }, (payload) => {
         const drop = payload.new as Drop;
-        const known = client.getQueryData<Drop[]>(dropKeys.feed)?.some((d) => d.id === drop.id);
+        const known = Boolean(findCachedDrop(client, drop.id));
         addDropToCache(client, drop);
         if (!known) onInsertRef.current(drop);
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'drops' }, (payload) => {
+        replaceDropInCache(client, payload.new as Drop);
       })
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'drops' }, (payload) => {
         const id = (payload.old as Partial<Drop>).id;
@@ -97,7 +161,7 @@ export function useRealtimeDrops(userId: string, onInsert: (drop: Drop) => void)
         if (s === 'SUBSCRIBED') {
           setStatus('connected');
           // Drop yang masuk selama tersambung ulang tidak terlewat
-          client.invalidateQueries({ queryKey: ['drops'] });
+          client.invalidateQueries({ queryKey: dropKeys.all });
         } else if (s === 'CHANNEL_ERROR' || s === 'TIMED_OUT' || s === 'CLOSED') {
           setStatus('error');
         }

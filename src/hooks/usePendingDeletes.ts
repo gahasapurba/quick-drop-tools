@@ -38,7 +38,7 @@ export function usePendingDeletes() {
           removeDropsFromCache(client, ids);
         } catch (err) {
           showToast(`Gagal menghapus: ${(err as Error).message}`, 'error');
-          client.invalidateQueries({ queryKey: dropKeys.feed });
+          client.invalidateQueries({ queryKey: dropKeys.all });
         } finally {
           unhide(ids);
         }

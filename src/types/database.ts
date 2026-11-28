@@ -19,35 +19,62 @@ export type Database = {
         Row: {
           content: string | null
           created_at: string
+          device: string | null
           file_name: string | null
           file_path: string | null
           file_size: number | null
           file_url: string | null
           id: string
           owner_id: string | null
+          pinned: boolean
           type: string
+          updated_at: string | null
         }
         Insert: {
           content?: string | null
           created_at?: string
+          device?: string | null
           file_name?: string | null
           file_path?: string | null
           file_size?: number | null
           file_url?: string | null
           id?: string
           owner_id?: string | null
+          pinned?: boolean
           type: string
+          updated_at?: string | null
         }
         Update: {
           content?: string | null
           created_at?: string
+          device?: string | null
           file_name?: string | null
           file_path?: string | null
           file_size?: number | null
           file_url?: string | null
           id?: string
           owner_id?: string | null
+          pinned?: boolean
           type?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      user_settings: {
+        Row: {
+          owner_id: string
+          retention_days: number | null
+          updated_at: string
+        }
+        Insert: {
+          owner_id?: string
+          retention_days?: number | null
+          updated_at?: string
+        }
+        Update: {
+          owner_id?: string
+          retention_days?: number | null
+          updated_at?: string
         }
         Relationships: []
       }

@@ -68,3 +68,39 @@ export function columnsForWidth(width: number): number {
   if (width >= 380) return 2;
   return 1;
 }
+
+/** Label perangkat pengirim dari user agent, mis. "iPhone · Safari", "Mac · Chrome". */
+export function deviceLabel(ua: string, maxTouchPoints = 0): string {
+  let platform = 'Perangkat';
+  if (/iPhone/.test(ua)) platform = 'iPhone';
+  else if (/iPad/.test(ua) || (/Macintosh/.test(ua) && maxTouchPoints > 1)) platform = 'iPad';
+  else if (/Android/.test(ua)) platform = 'Android';
+  else if (/Macintosh|Mac OS X/.test(ua)) platform = 'Mac';
+  else if (/Windows/.test(ua)) platform = 'Windows';
+  else if (/CrOS/.test(ua)) platform = 'ChromeOS';
+  else if (/Linux/.test(ua)) platform = 'Linux';
+
+  let browser = '';
+  if (/Edg(e|A|iOS)?\//.test(ua)) browser = 'Edge';
+  else if (/OPR\/|Opera/.test(ua)) browser = 'Opera';
+  else if (/SamsungBrowser/.test(ua)) browser = 'Samsung Internet';
+  else if (/FxiOS|Firefox\//.test(ua)) browser = 'Firefox';
+  else if (/CriOS|Chrome\//.test(ua)) browser = 'Chrome';
+  else if (/Safari\//.test(ua)) browser = 'Safari';
+
+  return browser ? `${platform} · ${browser}` : platform;
+}
+
+export const RETENTION_OPTIONS: Array<{ days: number | null; label: string }> = [
+  { days: 7, label: '7 hari' },
+  { days: 30, label: '30 hari' },
+  { days: 90, label: '90 hari' },
+  { days: null, label: 'Tidak pernah' }
+];
+
+/** Sisa hari sebelum drop terhapus otomatis (dibulatkan ke atas); null = tidak akan terhapus. */
+export function daysUntilExpiry(createdAt: string, pinned: boolean, retentionDays: number | null, now = Date.now()): number | null {
+  if (pinned || retentionDays === null) return null;
+  const expiresAt = new Date(createdAt).getTime() + retentionDays * 86_400_000;
+  return Math.max(0, Math.ceil((expiresAt - now) / 86_400_000));
+}

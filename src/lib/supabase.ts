@@ -2,9 +2,20 @@ import { createClient } from '@supabase/supabase-js';
 import type { Database } from '../types/database';
 import { BUCKET, FEED_LIMIT, SIGNED_URL_TTL, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 import { buildUploadPath, isImageFile, storagePathOf } from './dropUtils';
+import { deviceLabel } from './presentation';
 
 export type Drop = Database['public']['Tables']['drops']['Row'];
 export type DropType = 'text' | 'image' | 'file';
+export type DropFilter = 'all' | DropType;
+export interface FeedParams {
+  type: DropFilter;
+  /** Kata kunci pencarian (isi teks & nama berkas); kosong = riwayat biasa. */
+  q: string;
+}
+export type DropPatch = Partial<Pick<Drop, 'content' | 'file_name' | 'pinned'>>;
+
+/** Perangkat ini, mis. "iPhone · Safari" (disimpan di setiap drop yang dikirim). */
+const DEVICE = typeof navigator === 'undefined' ? null : deviceLabel(navigator.userAgent, navigator.maxTouchPoints || 0);
 
 export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true }
@@ -36,25 +47,60 @@ export async function signOut(): Promise<void> {
 
 // ---------- Drops ----------
 
-export async function fetchDrops(): Promise<Drop[]> {
-  const { data, error } = await supabase
-    .from('drops')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(FEED_LIMIT);
+/**
+ * Pola ilike untuk filter or=(...) PostgREST. Nilai diberi kutip ganda (koma, kurung, titik aman),
+ * hanya " dan \ yang di-escape; * (wildcard PostgREST) dibuang. % dan _ tetap wildcard SQL —
+ * hasil paling jauh sedikit lebih luas, tidak pernah ada yang terlewat.
+ */
+export function ilikePattern(q: string): string {
+  const cleaned = q.replace(/\*/g, ' ').trim().replace(/[\\"]/g, (c) => `\\${c}`);
+  return `"*${cleaned}*"`;
+}
+
+/**
+ * Satu halaman riwayat (terbaru dulu), dengan kursor created_at. Tanpa pencarian, drop yang
+ * di-pin tidak ikut (tampil di bagian "Disematkan"); dengan pencarian, semua drop dicari.
+ */
+export async function fetchDropsPage(params: FeedParams, before?: string): Promise<Drop[]> {
+  let query = supabase.from('drops').select('*').order('created_at', { ascending: false }).order('id', { ascending: false }).limit(FEED_LIMIT);
+  const q = params.q.trim();
+  if (q) {
+    const p = ilikePattern(q);
+    query = query.or(`content.ilike.${p},file_name.ilike.${p}`);
+  } else {
+    query = query.eq('pinned', false);
+  }
+  if (params.type !== 'all') query = query.eq('type', params.type);
+  if (before) query = query.lt('created_at', before);
+  const { data, error } = await query;
   fail(error);
   return data ?? [];
 }
 
-/** Ukuran semua berkas milik pemilik (bukan hanya yang tampil di riwayat). */
-export async function fetchFileSizes(): Promise<number[]> {
-  const { data, error } = await supabase.from('drops').select('file_size').not('file_size', 'is', null);
+export async function fetchPinnedDrops(): Promise<Drop[]> {
+  const { data, error } = await supabase.from('drops').select('*').eq('pinned', true).order('created_at', { ascending: false });
   fail(error);
-  return (data ?? []).map((r) => Number(r.file_size) || 0);
+  return data ?? [];
+}
+
+export interface DropStats {
+  /** Ukuran semua berkas milik pemilik (bukan hanya yang tampil). */
+  sizes: number[];
+  total: number;
+}
+
+export async function fetchDropStats(): Promise<DropStats> {
+  const [files, count] = await Promise.all([
+    supabase.from('drops').select('file_size').not('file_size', 'is', null),
+    supabase.from('drops').select('id', { count: 'exact', head: true })
+  ]);
+  fail(files.error);
+  fail(count.error);
+  return { sizes: (files.data ?? []).map((r) => Number(r.file_size) || 0), total: count.count ?? 0 };
 }
 
 export async function insertTextDrop(content: string): Promise<Drop> {
-  const { data, error } = await supabase.from('drops').insert({ type: 'text', content }).select().single();
+  const { data, error } = await supabase.from('drops').insert({ type: 'text', content, device: DEVICE }).select().single();
   fail(error);
   return data!;
 }
@@ -76,7 +122,8 @@ export async function uploadFileDrop(ownerId: string, file: File): Promise<Drop>
       file_path: filePath,
       file_name: file.name,
       file_size: file.size,
-      content: ''
+      content: '',
+      device: DEVICE
     })
     .select()
     .single();
@@ -84,6 +131,13 @@ export async function uploadFileDrop(ownerId: string, file: File): Promise<Drop>
     await supabase.storage.from(BUCKET).remove([filePath]);
     throw new Error(error.message);
   }
+  return data!;
+}
+
+/** Ubah drop (hanya content, file_name, pinned yang diizinkan database). */
+export async function updateDrop(id: string, patch: DropPatch): Promise<Drop> {
+  const { data, error } = await supabase.from('drops').update(patch).eq('id', id).select().single();
+  fail(error);
   return data!;
 }
 
@@ -115,4 +169,22 @@ export async function downloadBlob(path: string): Promise<Blob> {
   fail(error);
   if (!data) throw new Error('Berkas kosong');
   return data;
+}
+
+// ---------- Pengaturan ----------
+
+export const DEFAULT_RETENTION_DAYS = 30;
+
+/** Masa simpan drop yang tidak di-pin (hari); null = tidak pernah. Tanpa baris = 30 hari. */
+export async function fetchRetentionDays(): Promise<number | null> {
+  const { data, error } = await supabase.from('user_settings').select('retention_days').maybeSingle();
+  fail(error);
+  return data ? data.retention_days : DEFAULT_RETENTION_DAYS;
+}
+
+export async function saveRetentionDays(days: number | null): Promise<void> {
+  const { error } = await supabase
+    .from('user_settings')
+    .upsert({ retention_days: days, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
+  fail(error);
 }

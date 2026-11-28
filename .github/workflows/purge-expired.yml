@@ -1,0 +1,33 @@
+name: Purge Expired Drops
+
+# Berjalan SETELAH backup sukses, agar drop yang dihapus masih ada di backup terakhir.
+on:
+  workflow_run:
+    workflows: ['Automated Supabase Backup (DB & Storage)']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Hanya hitung, jangan hapus'
+        type: boolean
+        default: true
+
+concurrency:
+  group: purge-expired
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    name: Hapus drop kedaluwarsa (tidak di-pin)
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Purge
+        env:
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID || 'icwuoqzwrflpuvmfcglx' }}
+        run: node scripts/purge-expired.cjs ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}

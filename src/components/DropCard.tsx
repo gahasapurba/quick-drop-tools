@@ -13,16 +13,23 @@ import {
   FileVideo,
   ImageOff,
   LoaderCircle,
+  Monitor,
+  Pencil,
+  Pin,
+  PinOff,
+  Smartphone,
+  Timer,
   Trash2
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { copyImage, copyText, saveBlob } from '../lib/clipboard';
 import { storagePathOf } from '../lib/dropUtils';
 import { formatBytes, formatTime } from '../lib/format';
-import { fileExtension, fileKind, linkify, type FileKind } from '../lib/presentation';
+import { daysUntilExpiry, fileExtension, fileKind, linkify, type FileKind } from '../lib/presentation';
 import { useSignedUrl } from '../lib/queries';
 import { downloadBlob, type Drop } from '../lib/supabase';
 import { IconButton } from '../ui/Button';
+import { Menu } from '../ui/Menu';
 import { useToast } from './Toasts';
 
 const KIND_ICON: Record<FileKind, ReactNode> = {
@@ -75,18 +82,28 @@ function TextBody({ content }: { content: string }) {
   );
 }
 
-interface Props {
-  drop: Drop;
+export interface DropActions {
   onDelete: (drop: Drop) => void;
+  onEdit: (drop: Drop) => void;
+  onTogglePin: (drop: Drop) => void;
+  /** Masa simpan pemilik (hari); null = tidak pernah. undefined = belum dimuat. */
+  retentionDays: number | null | undefined;
 }
 
-export function DropCard({ drop, onDelete }: Props) {
+interface Props extends DropActions {
+  drop: Drop;
+}
+
+const isPhone = (device: string) => /^(iPhone|Android|iPad)/.test(device);
+
+export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }: Props) {
   const { showToast } = useToast();
   const path = storagePathOf(drop);
   const signedUrl = useSignedUrl(drop.type === 'image' ? path : null);
   const [copying, setCopying] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const name = drop.file_name || path?.split('/').pop() || 'berkas';
+  const daysLeft = retentionDays === undefined ? null : daysUntilExpiry(drop.created_at, drop.pinned, retentionDays);
 
   async function onCopyText() {
     try {
@@ -167,14 +184,30 @@ export function DropCard({ drop, onDelete }: Props) {
         </div>
       )}
 
+      {daysLeft !== null && daysLeft <= 3 && (
+        <p className="mx-4 mb-2 flex items-center gap-1.5 rounded-lg bg-warn-tint px-2.5 py-1.5 text-xs font-medium text-warn">
+          <Timer size={13} aria-hidden="true" />
+          {daysLeft === 0 ? 'Terhapus otomatis malam ini' : `Terhapus otomatis dalam ${daysLeft} hari`} · sematkan untuk menyimpan
+        </p>
+      )}
+
       <footer className="flex items-center gap-1 border-t border-line py-1.5 pr-1.5 pl-4">
-        <time
-          dateTime={drop.created_at}
-          title={`${fullDate(drop.created_at)}${drop.type === 'image' && drop.file_size ? ` · ${formatBytes(drop.file_size)}` : ''}`}
-          className="min-w-0 flex-1 truncate text-xs text-dim"
-        >
-          {formatTime(drop.created_at)}
-        </time>
+        <div className="min-w-0 flex-1 leading-tight">
+          <time
+            dateTime={drop.created_at}
+            title={`${fullDate(drop.created_at)}${drop.type === 'image' && drop.file_size ? ` · ${formatBytes(drop.file_size)}` : ''}${drop.updated_at ? ' · diedit' : ''}`}
+            className="flex items-center gap-1 truncate text-xs text-dim"
+          >
+            {drop.pinned && <Pin size={12} className="shrink-0 text-accent" aria-label="Disematkan" />}
+            <span className="truncate">{formatTime(drop.created_at)}{drop.updated_at ? ' · diedit' : ''}</span>
+          </time>
+          {drop.device && (
+            <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-dim" title={`Dikirim dari ${drop.device}`}>
+              {isPhone(drop.device) ? <Smartphone size={11} className="shrink-0" aria-hidden="true" /> : <Monitor size={11} className="shrink-0" aria-hidden="true" />}
+              <span className="truncate" data-testid="drop-device">{drop.device}</span>
+            </p>
+          )}
+        </div>
         {drop.type === 'text' && (
           <IconButton label="Salin teks" onClick={onCopyText}>
             <Copy size={17} />
@@ -190,9 +223,18 @@ export function DropCard({ drop, onDelete }: Props) {
             <Download size={17} />
           </IconButton>
         )}
-        <IconButton label="Hapus drop" variant="danger" onClick={() => onDelete(drop)}>
-          <Trash2 size={17} />
-        </IconButton>
+        <Menu
+          label="Aksi lain"
+          items={[
+            {
+              label: drop.pinned ? 'Lepas sematan' : 'Sematkan',
+              icon: drop.pinned ? <PinOff size={17} aria-hidden="true" /> : <Pin size={17} aria-hidden="true" />,
+              onSelect: () => onTogglePin(drop)
+            },
+            { label: 'Edit', icon: <Pencil size={17} aria-hidden="true" />, onSelect: () => onEdit(drop) },
+            { label: 'Hapus', icon: <Trash2 size={17} aria-hidden="true" />, onSelect: () => onDelete(drop), tone: 'danger' }
+          ]}
+        />
       </footer>
     </article>
   );
