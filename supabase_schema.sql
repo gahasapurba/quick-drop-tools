@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS public.drops (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     type TEXT NOT NULL CHECK (type IN ('text', 'image', 'file')),
     content TEXT,      -- Teks atau caption
-    file_url TEXT,     -- LAMA: URL publik (sebelum bucket privat); drop baru memakai file_path
     file_name TEXT,    -- Nama asli file
     file_size BIGINT   -- Ukuran file dalam bytes
 );
@@ -26,6 +25,9 @@ ALTER TABLE public.drops
   ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT false, -- di-pin = tidak pernah kedaluwarsa
   ADD COLUMN IF NOT EXISTS device TEXT, -- perangkat pengirim, mis. "iPhone · Safari"
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE; -- diisi trigger saat diedit
+
+-- Kolom lama yang sudah tidak dipakai (dihapus 1 Des 2026)
+ALTER TABLE public.drops DROP COLUMN IF EXISTS file_url;
 
 CREATE INDEX IF NOT EXISTS drops_owner_created_idx ON public.drops (owner_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS drops_owner_pinned_created_idx ON public.drops (owner_id, pinned, created_at DESC);
@@ -85,9 +87,9 @@ GRANT UPDATE (content, file_name, pinned) ON public.drops TO authenticated;
 -- tanpa baris = 30 hari). Penghapusan: scripts/purge-expired.cjs (GitHub Actions, setelah backup).
 CREATE TABLE IF NOT EXISTS public.user_settings (
   owner_id UUID PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE DEFAULT auth.uid(),
-  retention_days INTEGER DEFAULT 30 CHECK (retention_days IS NULL OR retention_days IN (7, 30, 90)),
-  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
+  retention_days INTEGER DEFAULT 30 CHECK (retention_days IS NULL OR retention_days IN (7, 30, 90))
 );
+ALTER TABLE public.user_settings DROP COLUMN IF EXISTS updated_at; -- tidak pernah dibaca (dihapus 1 Des 2026)
 
 ALTER TABLE public.user_settings ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Owner reads settings" ON public.user_settings;
@@ -103,7 +105,7 @@ CREATE POLICY "Owner updates settings" ON public.user_settings
 REVOKE ALL ON public.user_settings FROM anon;
 REVOKE ALL ON public.user_settings FROM authenticated;
 GRANT SELECT, INSERT ON public.user_settings TO authenticated;
-GRANT UPDATE (retention_days, updated_at) ON public.user_settings TO authenticated;
+GRANT UPDATE (retention_days) ON public.user_settings TO authenticated;
 
 -- 3. Realtime untuk tabel drops
 DO $$
