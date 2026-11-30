@@ -23,7 +23,6 @@ export type Database = {
           file_name: string | null
           file_path: string | null
           file_size: number | null
-          file_url: string | null
           id: string
           owner_id: string | null
           pinned: boolean
@@ -37,7 +36,6 @@ export type Database = {
           file_name?: string | null
           file_path?: string | null
           file_size?: number | null
-          file_url?: string | null
           id?: string
           owner_id?: string | null
           pinned?: boolean
@@ -51,7 +49,6 @@ export type Database = {
           file_name?: string | null
           file_path?: string | null
           file_size?: number | null
-          file_url?: string | null
           id?: string
           owner_id?: string | null
           pinned?: boolean
@@ -64,17 +61,14 @@ export type Database = {
         Row: {
           owner_id: string
           retention_days: number | null
-          updated_at: string
         }
         Insert: {
           owner_id?: string
           retention_days?: number | null
-          updated_at?: string
         }
         Update: {
           owner_id?: string
           retention_days?: number | null
-          updated_at?: string
         }
         Relationships: []
       }
