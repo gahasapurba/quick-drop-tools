@@ -1,14 +1,9 @@
 import { MAX_FILE_BYTES, MAX_STORAGE_BYTES } from './config';
 import type { Drop } from './supabase';
 
-/** Path berkas di bucket drop-files. Drop lama hanya punya file_url publik (sebelum bucket privat). */
-export function storagePathOf(drop: Pick<Drop, 'file_path' | 'file_url'>): string | null {
-  if (drop.file_path) return drop.file_path;
-  if (drop.file_url && drop.file_url.includes('/drop-files/')) {
-    const tail = drop.file_url.split('/drop-files/')[1];
-    return tail ? decodeURIComponent(tail.split('?')[0]) : null;
-  }
-  return null;
+/** Path berkas di bucket drop-files (null untuk drop teks). */
+export function storagePathOf(drop: Pick<Drop, 'file_path'>): string | null {
+  return drop.file_path || null;
 }
 
 /** Path unggahan baru: folder pertama wajib id pemilik (diperiksa policy storage). */

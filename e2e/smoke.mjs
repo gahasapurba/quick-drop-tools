@@ -232,8 +232,8 @@ try {
   await page.waitForFunction((n) => { const i = document.querySelector(`img[alt="${n}"]`); return i && i.complete && i.naturalWidth > 0; }, IMG_NAME, { timeout: 15000 });
   const src = await img.getAttribute('src');
   check('gambar tampil lewat signed URL', src.includes('/object/sign/drop-files/'));
-  const imgRow = (await sql(`select file_path, file_url, owner_id::text owner from public.drops where file_name = '${IMG_NAME}'`))[0];
-  check('berkas disimpan di folder pemilik', imgRow?.file_path?.startsWith(`${imgRow.owner}/`) && !imgRow.file_url, imgRow?.file_path?.split('/')[0] === imgRow?.owner ? '' : String(imgRow?.file_path));
+  const imgRow = (await sql(`select file_path, owner_id::text owner from public.drops where file_name = '${IMG_NAME}'`))[0];
+  check('berkas disimpan di folder pemilik', imgRow?.file_path?.startsWith(`${imgRow.owner}/`), imgRow?.file_path?.split('/')[0] === imgRow?.owner ? '' : String(imgRow?.file_path));
 
   const imgCard = page.locator('[data-testid="drop-card"]', { has: img });
   const [download] = await Promise.all([page.waitForEvent('download'), imgCard.getByRole('button', { name: 'Unduh' }).click()]);

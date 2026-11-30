@@ -185,6 +185,6 @@ export async function fetchRetentionDays(): Promise<number | null> {
 export async function saveRetentionDays(days: number | null): Promise<void> {
   const { error } = await supabase
     .from('user_settings')
-    .upsert({ retention_days: days, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' });
+    .upsert({ retention_days: days }, { onConflict: 'owner_id' });
   fail(error);
 }

@@ -5,15 +5,12 @@ import { buildUploadPath, isImageFile, oversizedFiles, storagePathOf, storageUsa
 const OWNER = '64235fa1-03f1-408a-9596-f933405a9073';
 
 describe('storagePathOf', () => {
-  it('mengutamakan file_path', () => {
-    expect(storagePathOf({ file_path: `${OWNER}/a.png`, file_url: 'https://x/object/public/drop-files/old.png' })).toBe(`${OWNER}/a.png`);
-  });
-  it('membaca path dari file_url publik lama (decode + tanpa query)', () => {
-    expect(storagePathOf({ file_path: null, file_url: 'https://p.supabase.co/storage/v1/object/public/drop-files/uploads/a%20b.png?t=1' })).toBe('uploads/a b.png');
+  it('memakai file_path', () => {
+    expect(storagePathOf({ file_path: `${OWNER}/a.png` })).toBe(`${OWNER}/a.png`);
   });
   it('tanpa berkas → null', () => {
-    expect(storagePathOf({ file_path: null, file_url: null })).toBeNull();
-    expect(storagePathOf({ file_path: null, file_url: 'https://elsewhere/x.png' })).toBeNull();
+    expect(storagePathOf({ file_path: null })).toBeNull();
+    expect(storagePathOf({ file_path: '' })).toBeNull();
   });
 });
 

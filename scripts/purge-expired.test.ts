@@ -31,9 +31,8 @@ describe('selectExpired', () => {
 });
 
 describe('storagePathOf (skrip)', () => {
-  it('file_path atau file_url publik lama', () => {
+  it('file_path; drop teks → null', () => {
     expect(storagePathOf({ file_path: 'u/a.png' })).toBe('u/a.png');
-    expect(storagePathOf({ file_url: 'https://x/object/public/drop-files/uploads/a%20b.png?t=1' })).toBe('uploads/a b.png');
     expect(storagePathOf({})).toBeNull();
   });
 });

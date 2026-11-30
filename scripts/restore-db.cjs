@@ -12,6 +12,16 @@ const { resolveSupabaseAdmin } = require('./supabase-admin.cjs');
 const RESTORE_ORDER = ['drops', 'user_settings'];
 const CONFLICT_KEY = { user_settings: 'owner_id' };
 const BATCH = 500;
+// Kolom yang sudah dihapus dari skema (backup lama masih memuatnya): dibuang / dipetakan sebelum upsert
+function normalizeRow(table, row) {
+  const r = { ...row };
+  if (table === 'drops') {
+    if (!r.file_path && r.file_url && r.file_url.includes('/drop-files/')) r.file_path = decodeURIComponent(r.file_url.split('/drop-files/')[1].split('?')[0]);
+    delete r.file_url; // dihapus 1 Des 2026 (sisa URL publik sebelum Fase 1)
+  }
+  if (table === 'user_settings') delete r.updated_at; // dihapus 1 Des 2026 (tidak pernah dibaca)
+  return r;
+}
 
 async function run() {
   const args = process.argv.slice(2);
@@ -27,7 +37,7 @@ async function run() {
   console.log(`=== RESTORE DATABASE dari ${file} (backup ${backup.meta?.createdAt || '?'}) ke ${admin.projectId} ===`);
   const problems = [];
   for (const table of RESTORE_ORDER) {
-    const rows = backup.tables[table] || [];
+    const rows = (backup.tables[table] || []).map((row) => normalizeRow(table, row));
     if (rows.length === 0) { console.log(`  · ${table}: kosong`); continue; }
     try {
       for (let i = 0; i < rows.length; i += BATCH) {
@@ -51,7 +61,11 @@ async function run() {
   console.log('\nSelesai. Muat ulang QuickDrop untuk melihat data.');
 }
 
-run().catch((err) => {
-  console.error('[FATAL] Restore gagal:', err.message);
-  process.exit(1);
-});
+module.exports = { normalizeRow };
+
+if (require.main === module) {
+  run().catch((err) => {
+    console.error('[FATAL] Restore gagal:', err.message);
+    process.exit(1);
+  });
+}

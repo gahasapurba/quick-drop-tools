@@ -45,9 +45,7 @@ function orphanSafetyOk(orphanCount, objectCount) {
 }
 
 function storagePathOf(d) {
-  if (d.file_path) return d.file_path;
-  if (d.file_url && d.file_url.includes('/drop-files/')) return decodeURIComponent(d.file_url.split('/drop-files/')[1].split('?')[0]);
-  return null;
+  return d.file_path || null;
 }
 
 async function fetchAll(admin, pathAndQuery) {
@@ -88,7 +86,7 @@ async function run() {
 
   const settingsRows = await fetchAll(admin, 'user_settings?select=owner_id,retention_days&order=owner_id');
   const settings = new Map(settingsRows.map((s) => [s.owner_id, s.retention_days]));
-  const candidates = await fetchAll(admin, 'drops?select=id,owner_id,pinned,created_at,file_path,file_url&pinned=eq.false&order=id');
+  const candidates = await fetchAll(admin, 'drops?select=id,owner_id,pinned,created_at,file_path&pinned=eq.false&order=id');
   const expired = selectExpired(candidates, settings);
   const paths = expired.map(storagePathOf).filter(Boolean);
 
@@ -121,7 +119,7 @@ async function run() {
   }
 
   // ---- 2. Rekonsiliasi storage ↔ database ----
-  const rows = await fetchAll(admin, 'drops?select=id,file_path,file_url&or=(file_path.not.is.null,file_url.not.is.null)&order=id');
+  const rows = await fetchAll(admin, 'drops?select=id,file_path&file_path=not.is.null&order=id');
   const referenced = new Set(rows.map(storagePathOf).filter(Boolean));
   const objects = await listAllObjects(admin);
   const objectSet = new Set(objects.map((o) => o.path));
