@@ -25,7 +25,7 @@ Aplikasi web pribadi untuk mengirim teks, gambar, dan berkas antar laptop dan HP
 - **Row Level Security**: setiap drop dan berkas hanya bisa dibaca, dikirim, diubah (kolom tertentu saja), dan dihapus oleh pemiliknya. Pengunjung tanpa login tidak punya akses apa pun.
 - Bucket storage **privat**; gambar & berkas dibuka lewat signed URL berumur 1 jam.
 - **Content-Security-Policy** ketat (`script-src 'self'`, tanpa `unsafe-inline`), `X-Frame-Options: DENY`, `nosniff`, halaman `noindex`.
-- **Backup terenkripsi** (AES-256 + PBKDF2) database + storage via GitHub Actions setiap hari 02.00 WIB; repo ini publik, jadi hanya berkas terenkripsi yang diunggah.
+- **Backup terenkripsi** (AES-256 + PBKDF2) database + storage via GitHub Actions setiap hari sekitar 02.17 WIB (GitHub kadang menunda); repo ini publik, jadi hanya berkas terenkripsi yang diunggah.
 - Anon key di kode memang publik oleh desain Supabase; keamanan data dijaga RLS.
 
 ## 🛠️ Teknologi

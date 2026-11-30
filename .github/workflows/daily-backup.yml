@@ -2,8 +2,9 @@ name: Automated Supabase Backup (DB & Storage)
 
 on:
   schedule:
-    # 1. Eksekusi terjadwal sistem setiap hari pukul 02:00 WIB (19:00 UTC)
-    - cron: '0 19 * * *'
+    # 1. Terjadwal setiap hari 02:17 WIB (19:17 UTC). Menit ganjil: jadwal tepat di pergantian jam
+    #    sering diantrekan GitHub berjam-jam (29-30 Nov 2026 baru jalan 07.19 & 08.12 WIB).
+    - cron: '17 19 * * *'
   # 2. Eksekusi otomatis di cloud saat skema atau seed data diperbarui
   push:
     paths:
@@ -45,7 +46,7 @@ jobs:
           echo "TIMESTAMP=$TIMESTAMP" >> $GITHUB_OUTPUT
           if [ "${{ github.event_name }}" = "schedule" ]; then
             echo "TAG=SYSTEM" >> $GITHUB_OUTPUT
-            echo "LABEL=⏰ Sistem (Jadwal Otomatis 02:00 WIB)" >> $GITHUB_OUTPUT
+            echo "LABEL=⏰ Sistem (Jadwal Otomatis 02:17 WIB)" >> $GITHUB_OUTPUT
           elif [ "${{ github.event_name }}" = "push" ]; then
             echo "TAG=ANTIGRAVITY" >> $GITHUB_OUTPUT
             echo "LABEL=🤖 Antigravity AI (Pasca Perubahan Skema/Seed)" >> $GITHUB_OUTPUT
