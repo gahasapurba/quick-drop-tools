@@ -143,6 +143,7 @@ Dipilih pemilik: pin, kedaluwarsa otomatis (masa simpan **bisa diatur di aplikas
 - **Supabase**: Security Advisor 1 WARN — *leaked password protection* (HIBP) hanya untuk paket Pro, ditolak di paket gratis; risiko diterima (satu akun, password acak 24 karakter, pendaftaran ditutup). Performance Advisor 0. Akses REST anon dari origin lain 401.
 - **GitHub**: secret scanning + push protection aktif (0 alert); Dependabot alerts diaktifkan — 5 alert (vitest/tinypool/@vitest/mocker, dependensi uji saja) berstatus fixed setelah vitest 3.2.7 → 4.1.12; `npm audit` 0. Riwayat Git dipindai: tidak ada token/passphrase/password/service key, hanya anon key (publik oleh desain).
 - **Netlify**: CSP ketat, HSTS preload, DENY, nosniff, HTTP→HTTPS 301; berkas repo/`.env`/source map 404.
+- **Disamakan dengan audit Bapekkris (30 Nov 2026)**: `main` dilindungi dari force-push & penghapusan (push biasa tetap bisa, tanpa wajib review); Dependabot *security updates* aktif (PR perbaikan otomatis, bukan hanya alert); aturan password Supabase wajib huruf kecil + besar + angka (selain min. 12). Sengaja tidak disamakan: pembatasan jenis berkas unggahan (QuickDrop memang untuk berkas apa pun, bucket privat khusus pemilik, dibuka via signed URL di domain Supabase); pencabutan EXECUTE fungsi (satu-satunya fungsi adalah fungsi trigger, tidak bisa dipanggil lewat API).
 
 ## 12. Pemeliharaan
 
