@@ -277,8 +277,8 @@ const CASES = [
     run: async ({ page, mark }) => { const c = card(page, `${mark} B02`); await menu(page, c, 'Sematkan'); await page.getByRole('region', { name: /Disematkan/ }).locator('[data-testid="drop-card"]', { hasText: `${mark} B02` }).waitFor(); ok((await q1(`select pinned from public.drops where content = ${lit(`${mark} B02`)}`)).pinned === true, 'DB'); } },
   { id: 'F02', area: 'Sematkan', title: 'Lepas sematan → kembali ke riwayat sesuai urutan waktu', expected: 'Keluar dari Disematkan',
     run: async ({ page, mark }) => { const c = card(page, `${mark} B02`); await menu(page, c, 'Lepas sematan'); await page.waitForFunction((t) => ![...document.querySelectorAll('section[aria-labelledby="pinned-title"] [data-testid="drop-card"]')].some((x) => x.textContent.includes(t)), `${mark} B02`); ok((await q1(`select pinned from public.drops where content = ${lit(`${mark} B02`)}`)).pinned === false, 'DB'); } },
-  { id: 'F03', area: 'Sematkan', title: 'Drop asli (passphrase & token) tetap disematkan', expected: '≥ 2 drop tersemat di DB',
-    run: async () => { const n = (await q1('select count(*)::int n from public.drops where pinned')).n; ok(n >= 2, `pinned=${n}`); return `${n} tersemat`; } },
+  { id: 'F03', area: 'Sematkan', title: 'Drop tersemat milik pemilik tidak tersentuh uji', expected: 'Jumlah drop tersemat (bukan uji) sama seperti di awal',
+    run: async () => { const n = (await q1("select count(*)::int n from public.drops where pinned and coalesce(content,'') not like 'UJI OTOMATIS%' and coalesce(file_name,'') not like 'uji-otomatis-%'")).n; ok(n === START_PINNED, `pinned=${n}, awal=${START_PINNED}`); return `${n} tersemat`; } },
 
   // G. Edit
   { id: 'G01', area: 'Edit', title: 'Edit teks tersimpan, label "diedit"', expected: 'Isi baru tampil, updated_at terisi',
@@ -384,8 +384,11 @@ async function counts() {
   return q1("select (select count(*) from public.drops)::int drops, (select count(*) from storage.objects where bucket_id='drop-files')::int files, (select count(*) from public.drops where pinned)::int pinned");
 }
 
+let START_PINNED = -1;
+
 async function main() {
   const start = await counts();
+  START_PINNED = (await q1("select count(*)::int n from public.drops where pinned and coalesce(content,'') not like 'UJI OTOMATIS%' and coalesce(file_name,'') not like 'uji-otomatis-%'")).n;
   const owner = await ownerToken();
   const settingsRow = await sql(`select retention_days from public.user_settings where owner_id = '${owner.uid}'`);
   const origRetention = settingsRow.length ? { exists: true, days: settingsRow[0].retention_days } : { exists: false };

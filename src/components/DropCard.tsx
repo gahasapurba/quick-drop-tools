@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { copyImage, copyText, saveBlob } from '../lib/clipboard';
-import { storagePathOf } from '../lib/dropUtils';
+import { canPreviewDrop, storagePathOf } from '../lib/dropUtils';
 import { formatBytes, formatTime } from '../lib/format';
 import { daysUntilExpiry, fileExtension, fileKind, linkify, type FileKind } from '../lib/presentation';
 import { useSignedUrl } from '../lib/queries';
@@ -99,7 +99,9 @@ const isPhone = (device: string) => /^(iPhone|Android|iPad)/.test(device);
 export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }: Props) {
   const { showToast } = useToast();
   const path = storagePathOf(drop);
-  const signedUrl = useSignedUrl(drop.type === 'image' ? path : null);
+  // RAW/foto sangat besar tidak di-decode (bisa membuat Safari iPhone memuat ulang tab): tampil sebagai kartu berkas
+  const preview = drop.type === 'image' && canPreviewDrop(drop);
+  const signedUrl = useSignedUrl(preview ? path : null);
   const [copying, setCopying] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
   const name = drop.file_name || path?.split('/').pop() || 'berkas';
@@ -150,7 +152,7 @@ export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }:
     >
       {drop.type === 'text' && <TextBody content={drop.content ?? ''} />}
 
-      {drop.type === 'image' && (
+      {preview && (
         <>
           {signedUrl.data && !imgFailed ? (
             <button type="button" onClick={onOpenImage} className="block w-full bg-subtle" aria-label={`Buka ${name} di tab baru`}>
@@ -169,7 +171,7 @@ export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }:
         </>
       )}
 
-      {drop.type === 'file' && (
+      {drop.type !== 'text' && !preview && (
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <span className="grid h-13 w-11 shrink-0 place-items-center rounded-xl bg-accent-tint text-accent" aria-hidden="true">
             {KIND_ICON[fileKind(name)]}
@@ -182,6 +184,10 @@ export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }:
             </p>
           </div>
         </div>
+      )}
+
+      {drop.type === 'image' && !preview && drop.content && (
+        <p className="px-4 pb-3 text-sm whitespace-pre-wrap text-muted">{drop.content}</p>
       )}
 
       {daysLeft !== null && daysLeft <= 3 && (
@@ -213,7 +219,7 @@ export function DropCard({ drop, onDelete, onEdit, onTogglePin, retentionDays }:
             <Copy size={17} />
           </IconButton>
         )}
-        {drop.type === 'image' && (
+        {preview && (
           <IconButton label="Salin gambar" onClick={onCopyImage} disabled={copying}>
             {copying ? <LoaderCircle size={17} className="animate-spin" /> : <ClipboardCopy size={17} />}
           </IconButton>

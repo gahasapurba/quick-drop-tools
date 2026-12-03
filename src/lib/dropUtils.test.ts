@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_FILE_BYTES } from './config';
-import { buildUploadPath, isImageFile, oversizedFiles, storagePathOf, storageUsage } from './dropUtils';
+import { buildUploadPath, canPreviewDrop, canPreviewFile, isImageFile, oversizedFiles, PREVIEW_MAX_BYTES, storagePathOf, storageUsage } from './dropUtils';
 
 const OWNER = '64235fa1-03f1-408a-9596-f933405a9073';
 
@@ -52,4 +52,26 @@ describe('storageUsage', () => {
     expect(storageUsage([bytes]).level).toBe(level);
   });
   it('persen maksimal 100', () => expect(storageUsage([3 * GB]).percent).toBe(100));
+});
+
+describe('pratinjau gambar (hemat memori)', () => {
+  const MB = 1024 * 1024;
+  it('foto biasa dipratinjau', () => {
+    expect(canPreviewFile({ type: 'image/jpeg', size: 3 * MB })).toBe(true);
+    expect(canPreviewFile({ type: 'image/heic', size: 4 * MB })).toBe(true);
+    expect(canPreviewDrop({ file_name: 'IMG_1.PNG', file_size: 2 * MB })).toBe(true);
+  });
+  it('RAW/ProRAW tidak pernah dipratinjau', () => {
+    expect(canPreviewFile({ type: 'image/x-adobe-dng', size: 2 * MB })).toBe(false);
+    expect(canPreviewDrop({ file_name: 'IMG_6808.DNG', file_size: 47 * MB })).toBe(false);
+    expect(canPreviewFile({ type: 'image/tiff', size: MB })).toBe(false);
+  });
+  it('gambar di atas batas ukuran tidak dipratinjau', () => {
+    expect(canPreviewFile({ type: 'image/jpeg', size: PREVIEW_MAX_BYTES + 1 })).toBe(false);
+    expect(canPreviewDrop({ file_name: 'besar.jpg', file_size: PREVIEW_MAX_BYTES + 1 })).toBe(false);
+    expect(canPreviewDrop({ file_name: 'pas.jpg', file_size: PREVIEW_MAX_BYTES })).toBe(true);
+  });
+  it('tanpa nama/ukuran aman', () => {
+    expect(canPreviewDrop({ file_name: null, file_size: null })).toBe(false);
+  });
 });

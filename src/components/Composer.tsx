@@ -1,47 +1,72 @@
 import clsx from 'clsx';
-import { Camera, File as FileIcon, LoaderCircle, Paperclip, Send, X } from 'lucide-react';
+import { Camera, File as FileIcon, FileImage, History, LoaderCircle, Paperclip, Send, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { MAX_FILE_BYTES } from '../lib/config';
-import { isImageFile } from '../lib/dropUtils';
+import { canPreviewFile, isImageFile } from '../lib/dropUtils';
 import { formatBytes } from '../lib/format';
-import type { ComposerState } from '../hooks/useComposer';
+import { fileKey, type ComposerState } from '../hooks/useComposer';
 
-function Attachment({ file, onRemove }: { file: File; onRemove: () => void }) {
-  const url = useMemo(() => (isImageFile(file) ? URL.createObjectURL(file) : null), [file]);
+interface AttachmentProps {
+  file: File;
+  onRemove: () => void;
+  /** 0..1 saat sedang/sudah diunggah sebagian. */
+  progress?: number;
+  /** Berkas ini terputus sebelumnya — akan dilanjutkan dari posisi terakhir. */
+  resumes?: boolean;
+  disabled?: boolean;
+}
+
+function Attachment({ file, onRemove, progress, resumes, disabled }: AttachmentProps) {
+  // Pratinjau hanya untuk foto ringan: RAW/gambar sangat besar di-decode penuh & bisa membuat Safari iOS memuat ulang tab
+  const url = useMemo(() => (canPreviewFile(file) ? URL.createObjectURL(file) : null), [file]);
   useEffect(() => () => {
     if (url) URL.revokeObjectURL(url);
   }, [url]);
   const tooBig = file.size > MAX_FILE_BYTES;
+  const pct = progress === undefined ? null : Math.floor(progress * 100);
 
   return (
-    <li className={clsx('relative flex w-52 max-w-[75vw] shrink-0 items-center gap-2 rounded-2xl border bg-page p-2 pr-8', tooBig ? 'border-danger' : 'border-line')}>
+    <li className={clsx('relative flex w-52 max-w-[75vw] shrink-0 items-center gap-2 overflow-hidden rounded-2xl border bg-page p-2 pr-8', tooBig ? 'border-danger' : 'border-line')}>
       {url ? (
-        <img src={url} alt="" className="size-10 shrink-0 rounded-lg object-cover" />
+        <img src={url} alt="" decoding="async" className="size-10 shrink-0 rounded-lg object-cover" />
       ) : (
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-tint text-accent" aria-hidden="true">
-          <FileIcon size={18} />
+          {isImageFile(file) ? <FileImage size={18} /> : <FileIcon size={18} />}
         </span>
       )}
       <span className="min-w-0">
         <span className="block truncate text-xs font-medium" title={file.name}>{file.name}</span>
         <span className={clsx('block text-[11px]', tooBig ? 'text-danger' : 'text-muted')}>
-          {tooBig ? 'Lebih dari 50 MB' : formatBytes(file.size)}
+          {tooBig ? 'Lebih dari 50 MB' : pct !== null ? `${formatBytes(file.size)} · ${pct}%` : resumes ? `${formatBytes(file.size)} · lanjut` : formatBytes(file.size)}
         </span>
       </span>
       <button
         type="button"
         onClick={onRemove}
+        disabled={disabled}
         aria-label={`Batalkan ${file.name}`}
-        className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink"
+        className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full text-muted hover:bg-subtle hover:text-ink disabled:opacity-40"
       >
         <X size={14} />
       </button>
+      {pct !== null && (
+        <span
+          className="absolute inset-x-0 bottom-0 h-1 bg-subtle"
+          role="progressbar"
+          aria-label={`Kemajuan unggah ${file.name}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+        >
+          <span className="block h-full bg-accent-soft transition-[width]" style={{ width: `${pct}%` }} />
+        </span>
+      )}
     </li>
   );
 }
 
 export function Composer({ composer }: { composer: ComposerState }) {
-  const { text, setText, files, addFiles, removeFile, clearFiles, send, progress } = composer;
+  const { text, setText, files, addFiles, removeFile, clearFiles, send, progress, fileProgress, pendingNotQueued, pendingKeys, dismissPending } = composer;
   const fileInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -97,17 +122,44 @@ export function Composer({ composer }: { composer: ComposerState }) {
         className="min-h-20 w-full resize-none bg-transparent text-base leading-relaxed text-ink placeholder:text-dim focus:outline-none"
       />
 
+      {pendingNotQueued.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-2xl bg-warn-tint p-3 text-sm text-warn" role="status">
+          <p className="flex items-start gap-2 font-medium">
+            <History size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>
+              Unggahan sebelumnya terputus ({pendingNotQueued.length} berkas: {pendingNotQueued.slice(0, 3).map((p) => p.name).join(', ')}
+              {pendingNotQueued.length > 3 ? ', …' : ''}). Pilih ulang berkas yang sama, unggahan dilanjutkan dari posisi terakhir.
+            </span>
+          </p>
+          <div className="flex flex-wrap gap-2 pl-6">
+            <button type="button" onClick={() => fileInput.current?.click()} className="h-8 rounded-full bg-surface px-3 text-xs font-semibold text-ink hover:bg-subtle">
+              Pilih ulang berkas
+            </button>
+            <button type="button" onClick={dismissPending} className="h-8 rounded-full px-3 text-xs font-semibold hover:bg-surface">
+              Abaikan
+            </button>
+          </div>
+        </div>
+      )}
+
       {files.length > 0 && (
         <div className="flex min-w-0 flex-col gap-2">
           <div className="flex items-center justify-between text-xs text-muted">
             <span>{files.length} lampiran</span>
-            <button type="button" onClick={clearFiles} className="rounded-lg px-2 py-1 font-medium hover:bg-subtle hover:text-ink">
+            <button type="button" onClick={clearFiles} disabled={sending} className="rounded-lg px-2 py-1 font-medium hover:bg-subtle hover:text-ink disabled:opacity-40">
               Hapus semua lampiran
             </button>
           </div>
           <ul className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" aria-label="Lampiran">
             {files.map((file, i) => (
-              <Attachment key={`${file.name}-${file.size}-${file.lastModified}-${i}`} file={file} onRemove={() => removeFile(i)} />
+              <Attachment
+                key={`${fileKey(file)}-${i}`}
+                file={file}
+                onRemove={() => removeFile(i)}
+                progress={fileProgress[fileKey(file)]}
+                resumes={!sending && pendingKeys.has(fileKey(file))}
+                disabled={sending}
+              />
             ))}
           </ul>
         </div>

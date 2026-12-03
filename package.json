@@ -12,6 +12,7 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "test:e2e": "node e2e/smoke.mjs",
+    "test:resume": "node e2e/resume.mjs",
     "backup": "node scripts/backup-db.cjs",
     "types:db": "node scripts/gen-db-types.cjs"
   },
@@ -21,7 +22,8 @@
     "clsx": "2.1.1",
     "lucide-react": "1.66.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tus-js-client": "4.3.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",

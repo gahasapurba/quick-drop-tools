@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import * as tus from 'tus-js-client';
 import type { Database } from '../types/database';
 import { BUCKET, FEED_LIMIT, SIGNED_URL_TTL, SUPABASE_ANON_KEY, SUPABASE_URL } from './config';
 import { buildUploadPath, isImageFile, storagePathOf } from './dropUtils';
@@ -105,15 +106,63 @@ export async function insertTextDrop(content: string): Promise<Drop> {
   return data!;
 }
 
-/** Unggah satu berkas lalu simpan metadatanya; bila simpan gagal, berkas di storage ikut dihapus. */
-export async function uploadFileDrop(ownerId: string, file: File): Promise<Drop> {
-  const filePath = buildUploadPath(ownerId, file.name);
-  const { error: uploadErr } = await supabase.storage.from(BUCKET).upload(filePath, file, {
-    cacheControl: '3600',
-    contentType: file.type || 'application/octet-stream',
-    upsert: false
+export type UploadProgress = (sent: number, total: number) => void;
+
+/** Potongan unggahan resumable Supabase (wajib tepat 6 MB). */
+const TUS_CHUNK = 6 * 1024 * 1024;
+
+/**
+ * Unggah ke Storage lewat protokol TUS (resumable): per potongan 6 MB, coba ulang otomatis saat
+ * koneksi putus, dan melanjutkan unggahan yang terputus — juga setelah halaman dimuat ulang, bila
+ * berkas yang sama dipilih lagi (dikenali dari nama, tipe, ukuran, waktu ubah; URL unggahan
+ * disimpan tus di localStorage, berlaku 24 jam di Supabase). Mengembalikan path objek.
+ */
+function tusUpload(ownerId: string, file: File, onProgress?: UploadProgress): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let objectName = buildUploadPath(ownerId, file.name);
+    const upload = new tus.Upload(file, {
+      endpoint: `${SUPABASE_URL}/storage/v1/upload/resumable`,
+      chunkSize: TUS_CHUNK,
+      retryDelays: [0, 1000, 3000, 5000, 10000, 20000, 30000],
+      uploadDataDuringCreation: true,
+      removeFingerprintOnSuccess: true,
+      headers: { apikey: SUPABASE_ANON_KEY, 'x-upsert': 'false' },
+      metadata: { bucketName: BUCKET, objectName, contentType: file.type || 'application/octet-stream', cacheControl: '3600' },
+      // Token terbaru di setiap permintaan (unggahan panjang bisa melewati masa berlaku token)
+      onBeforeRequest: async (req) => {
+        const { data } = await supabase.auth.getSession();
+        if (data.session) req.setHeader('authorization', `Bearer ${data.session.access_token}`);
+      },
+      onProgress: (sent, total) => onProgress?.(sent, total),
+      onSuccess: () => resolve(objectName),
+      onError: (err) => {
+        const status = (err as tus.DetailedError).originalResponse?.getStatus?.();
+        const body = (err as tus.DetailedError).originalResponse?.getBody?.() ?? '';
+        // Berkas sudah terunggah penuh sebelumnya (tab tertutup sebelum barisnya tersimpan)
+        if (status === 409 || /already exists|Duplicate/i.test(body)) return resolve(objectName);
+        reject(new Error(status ? `unggah gagal (HTTP ${status})` : err.message));
+      }
+    });
+    upload
+      .findPreviousUploads()
+      .then((previous) => {
+        const prev = previous
+          .filter((p) => p.metadata?.objectName?.startsWith(`${ownerId}/`))
+          .sort((a, b) => (a.creationTime < b.creationTime ? 1 : -1))[0];
+        if (prev) {
+          objectName = prev.metadata.objectName;
+          upload.options.metadata = { ...upload.options.metadata, objectName };
+          upload.resumeFromPreviousUpload(prev);
+        }
+        upload.start();
+      })
+      .catch(() => upload.start());
   });
-  fail(uploadErr);
+}
+
+/** Unggah satu berkas lalu simpan metadatanya; bila simpan gagal, berkas di storage ikut dihapus. */
+export async function uploadFileDrop(ownerId: string, file: File, onProgress?: UploadProgress): Promise<Drop> {
+  const filePath = await tusUpload(ownerId, file, onProgress);
 
   const { data, error } = await supabase
     .from('drops')

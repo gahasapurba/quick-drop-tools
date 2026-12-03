@@ -17,6 +17,24 @@ export function isImageFile(file: Pick<File, 'type'>): boolean {
   return file.type.startsWith('image/');
 }
 
+/**
+ * Pratinjau gambar hanya untuk format ringan & berukuran wajar. Foto RAW (DNG/ProRAW) atau gambar
+ * sangat besar di-decode penuh oleh browser walau ditampilkan kecil (foto 48 MP ≈ 190 MB memori);
+ * di iPhone beberapa sekaligus membuat Safari menutup & memuat ulang tab.
+ */
+export const PREVIEW_MAX_BYTES = 12 * 1024 * 1024;
+const PREVIEW_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif', 'image/heic', 'image/heif'];
+const PREVIEW_EXT = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'heic', 'heif'];
+
+export function canPreviewFile(file: Pick<File, 'type' | 'size'>): boolean {
+  return PREVIEW_MIME.includes(file.type.toLowerCase()) && file.size <= PREVIEW_MAX_BYTES;
+}
+
+export function canPreviewDrop(drop: Pick<Drop, 'file_name' | 'file_size'>): boolean {
+  const ext = (drop.file_name ?? '').split('.').pop()?.toLowerCase() ?? '';
+  return PREVIEW_EXT.includes(ext) && (Number(drop.file_size) || 0) <= PREVIEW_MAX_BYTES;
+}
+
 /** Berkas yang melebihi batas bucket (ditolak sebelum diunggah). */
 export function oversizedFiles<T extends Pick<File, 'size'>>(files: T[], limit = MAX_FILE_BYTES): T[] {
   return files.filter((f) => f.size > limit);
