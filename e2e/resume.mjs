@@ -10,7 +10,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright';
+import { browserLabel, device, engine, perms } from './browser.mjs';
 
 const env = Object.fromEntries(
   readFileSync(new URL('../.env', import.meta.url), 'utf8')
@@ -46,13 +46,27 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const before = await counts();
 console.log(`Mulai: ${before.drops} drop, ${before.files} berkas — ${BASE_URL}`);
-const browser = await chromium.launch({ headless: !process.env.HEADED });
+const browser = await engine.launch({ headless: !process.env.HEADED });
+console.log(`browser: ${browserLabel}`);
 const errors = [];
+let abortedByReload = false;
 try {
   const page = await browser.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
-  const cdp = await page.context().newCDPSession(page);
-  const throttle = (bps) => cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: -1, uploadThroughput: bps });
+  // Chromium: real upload throttling over CDP. WebKit has no CDP: each 6 MB PATCH is held back instead,
+  // so the reload still lands in the middle of the upload (≈ the same pace as 1.5 MB/s).
+  let throttle;
+  if (engine.name() === 'chromium') {
+    const cdp = await page.context().newCDPSession(page);
+    throttle = (bps) => cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: -1, uploadThroughput: bps });
+  } else {
+    let holdMs = 0;
+    await page.context().route('**/upload/resumable/**', async (route) => {
+      if (route.request().method() === 'PATCH' && holdMs) await sleep(holdMs);
+      await route.fallback();
+    });
+    throttle = async (bps) => { holdMs = bps > 0 ? Math.round((6 * 1024 * 1024 / bps) * 1000) : 0; };
+  }
 
   await page.goto(BASE_URL, { waitUntil: 'networkidle' });
   await page.fill('#loginEmail', env.QD_OWNER_EMAIL);
@@ -77,9 +91,15 @@ try {
   // 2) Muat ulang di tengah unggahan: halaman harus meminta konfirmasi dulu
   let askedBeforeUnload = false;
   page.once('dialog', (d) => { askedBeforeUnload = d.type() === 'beforeunload'; void d.accept(); });
+  // WebKit shows the leave-page prompt only after a real user gesture, so a scripted reload never
+  // gets one in automation; there the test checks that the handler cancels the unload instead.
+  const handlerCancels = await page.evaluate(() => { const ev = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(ev); return ev.defaultPrevented; });
   await page.evaluate(() => location.reload());
   await page.waitForLoadState('networkidle');
-  check('reload saat mengunggah meminta konfirmasi (beforeunload)', askedBeforeUnload);
+  if (engine.name() === 'webkit') {
+    check('reload saat mengunggah meminta konfirmasi (handler beforeunload aktif; dialog WebKit butuh gestur asli)', handlerCancels);
+    abortedByReload = true;
+  } else check('reload saat mengunggah meminta konfirmasi (beforeunload)', askedBeforeUnload && handlerCancels);
   await throttle(-1);
 
   // 3) Setelah reload: banner berkas terputus, pilih ulang → lanjut dari offset terakhir
@@ -128,7 +148,11 @@ try {
 }
 const after = await counts();
 check('jumlah drop & berkas kembali seperti semula', after.drops === before.drops && after.files === before.files, `${after.drops} drop, ${after.files} berkas`);
-check('tanpa error JavaScript', errors.length === 0, errors.join(' | '));
+// WebKit reports the PATCH that the deliberate reload aborted as "… due to access control checks"
+// (once); the upload itself is verified above (resumed from the offset, file complete).
+const RELOAD_ABORT = /upload\/resumable\/.*access control checks/;
+const realErrors = abortedByReload ? errors.filter((e, i, all) => !(RELOAD_ABORT.test(e) && all.findIndex((x) => RELOAD_ABORT.test(x)) === i)) : errors;
+check('tanpa error JavaScript', realErrors.length === 0, realErrors.join(' | '));
 const ok = results.filter(Boolean).length;
 console.log(`\n${ok}/${results.length} lolos`);
 process.exit(ok === results.length ? 0 : 1);

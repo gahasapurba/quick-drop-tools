@@ -10,7 +10,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { browserLabel, device, engine, perms } from './browser.mjs';
 
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -54,7 +54,7 @@ const uploaded = []; // path storage yang sudah diunggah (dibersihkan walau lang
 
 /** Gambar contoh realistis (screenshot palsu) dirender lewat browser. */
 async function sampleImage() {
-  const b = await chromium.launch();
+  const b = await engine.launch();
   const p = await b.newPage({ viewport: { width: 640, height: 400 } });
   await p.setContent(`<body style="margin:0;font-family:sans-serif;background:#f4f6fb">
     <div style="height:40px;background:#e3e8f2;display:flex;gap:8px;align-items:center;padding:0 14px">
@@ -129,7 +129,8 @@ function domAudit() {
 }
 
 async function axe(page) {
-  await page.addScriptTag({ content: AXE });
+  // evaluate, not addScriptTag: the strict CSP (script-src 'self') blocks injected inline scripts.
+  await page.evaluate(AXE);
   return page.evaluate(async () => {
     // eslint-disable-next-line no-undef
     const r = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } });
@@ -156,9 +157,10 @@ let browser;
 let failures = 0;
 try {
   created = await seed(session);
-  browser = await chromium.launch({ headless: !process.env.HEADED });
+  browser = await engine.launch({ headless: !process.env.HEADED });
+  console.log(`browser: ${browserLabel}`);
   for (const m of MATRICES) {
-    const ctx = await browser.newContext({ ...m.opts, colorScheme: m.theme });
+    const ctx = await browser.newContext({ ...device(m.opts), colorScheme: m.theme });
     await ctx.addInitScript((t) => localStorage.setItem('qd_theme_choice', t), m.theme);
     const page = await ctx.newPage();
     await page.goto(BASE_URL, { waitUntil: 'networkidle' });
@@ -174,7 +176,8 @@ try {
     await page.waitForFunction(() => [...document.querySelectorAll('img')].every((i) => i.complete), null, { timeout: 15000 });
     await page.waitForTimeout(800);
     await markSamples(page);
-    await page.addStyleTag({ content: BLUR });
+    // Constructable stylesheet: the strict CSP (style-src 'self') blocks an injected <style>.
+    await page.evaluate((css) => { const sh = new CSSStyleSheet(); sh.replaceSync(css); document.adoptedStyleSheets = [...document.adoptedStyleSheets, sh]; }, BLUR);
     await page.screenshot({ path: `${OUT}${m.name}-app.png`, fullPage: true });
     const appAxe = await axe(page);
     const dom = await page.evaluate(domAudit);

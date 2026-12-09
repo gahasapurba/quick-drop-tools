@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { chromium } from 'playwright';
+import { BROWSER, browserLabel, device, engine, perms } from './browser.mjs';
 
 const require = createRequire(import.meta.url);
 const AXE = readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
@@ -37,6 +37,18 @@ const MATRICES = [
 ];
 
 // ---------------------------------------------------------------- helper
+// WebKit (Playwright) cannot grant clipboard-read, so there the test records what the app hands to
+// navigator.clipboard (the real write still runs) instead of reading the clipboard back.
+const recordClipboard = (page) => page.evaluate(() => {
+  const cb = navigator.clipboard; if (!cb || cb.__rec) return; cb.__rec = true;
+  const wt = cb.writeText?.bind(cb), w = cb.write?.bind(cb);
+  if (wt) cb.writeText = (t) => { window.__clipText = t; return wt(t).catch((e) => { window.__clipErr = String(e); throw e; }); };
+  const ex = document.execCommand.bind(document);
+  document.execCommand = (c, ...a) => { if (c === 'copy') window.__clipFallback = true; return ex(c, ...a); };
+  if (w) cb.write = async (items) => { window.__clipTypes = []; for (const i of items) window.__clipTypes.push(...i.types); return w(items); };
+});
+const readClipboardText = (page) => BROWSER === 'webkit' ? page.evaluate(() => window.__clipText) : page.evaluate(() => navigator.clipboard.readText());
+const readClipboardTypes = (page) => BROWSER === 'webkit' ? page.evaluate(() => window.__clipTypes || []) : page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => i.types));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function ok(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -250,9 +262,9 @@ const CASES = [
 
   // D. Salin
   { id: 'D01', area: 'Salin', title: 'Salin teks ke clipboard', expected: 'Isi clipboard = isi drop, toast',
-    run: async ({ page, mark }) => { const c = card(page, `${mark} B01`); await c.getByRole('button', { name: 'Salin teks' }).click(); await toast(page, /Teks disalin/); ok(await page.evaluate(() => navigator.clipboard.readText()) === `${mark} B01`, 'clipboard beda'); } },
+    run: async ({ page, mark }) => { const c = card(page, `${mark} B01`); await recordClipboard(page); await c.getByRole('button', { name: 'Salin teks' }).click(); await toast(page, /Teks disalin/); ok(await readClipboardText(page) === `${mark} B01`, 'clipboard beda'); const fb = await page.evaluate(() => ({ fallback: !!window.__clipFallback, err: window.__clipErr || '' })); return fb.fallback ? `fallback execCommand (${fb.err})` : 'Clipboard API'; } },
   { id: 'D02', area: 'Salin', title: 'Salin gambar ke clipboard (Chrome)', expected: 'Clipboard berisi image/png',
-    run: async ({ page, st }) => { const c = page.locator('[data-testid="drop-card"]', { has: page.locator(`img[alt="${st.img}"]`) }); await c.getByRole('button', { name: 'Salin gambar' }).click(); await toast(page, /Gambar disalin|tidak bisa menyalin/); const types = await page.evaluate(async () => (await navigator.clipboard.read()).flatMap((i) => i.types)); ok(types.includes('image/png'), types.join(',')); } },
+    run: async ({ page, st }) => { const c = page.locator('[data-testid="drop-card"]', { has: page.locator(`img[alt="${st.img}"]`) }); await recordClipboard(page); await c.getByRole('button', { name: 'Salin gambar' }).click(); await toast(page, /Gambar disalin|tidak bisa menyalin/); const types = await readClipboardTypes(page); ok(types.includes('image/png'), types.join(',')); } },
   { id: 'D03', area: 'Salin', title: 'Salin gambar di Safari iPhone & paste di aplikasi lain', expected: 'Gambar ter-paste', manual: 'Perlu Safari iOS nyata' },
 
   // E. Hapus
@@ -264,11 +276,13 @@ const CASES = [
     run: async ({ page, mark }) => {
       const others = (await q1(`select count(*)::int n from public.drops where not pinned and content not like 'UJI OTOMATIS%' and coalesce(file_name,'') not like 'uji-otomatis%'`)).n;
       if (others > 0) return 'dilewati aman: ada drop asli yang tidak disematkan (tidak boleh tersentuh)';
+      const pinnedBefore = (await q1('select count(*)::int n from public.drops where pinned')).n;
       await page.getByLabel('Cari di riwayat').fill(mark); await page.getByText(/hasil untuk/).waitFor();
       await page.getByRole('button', { name: /Bersihkan drop yang tampil/ }).click(); await toast(page, /drop dihapus dalam 5 detik/);
       await page.getByRole('button', { name: 'Batal', exact: true }).click(); await sleep(5600);
       ok((await q1(`select count(*)::int n from public.drops where content like ${lit(`${mark}%`)}`)).n > 0, 'terhapus walau dibatalkan');
-      ok((await q1('select count(*)::int n from public.drops where pinned')).n >= 2, 'drop tersemat hilang');
+      const pinnedAfter = (await q1('select count(*)::int n from public.drops where pinned')).n;
+      ok(pinnedAfter === pinnedBefore, `drop tersemat berubah: ${pinnedBefore} → ${pinnedAfter}`);
       await page.getByLabel('Hapus pencarian').click();
     } },
 
@@ -401,12 +415,13 @@ async function main() {
     remove: (content) => fetch(`${SUPA}/rest/v1/drops?content=eq.${encodeURIComponent(content)}`, { method: 'DELETE', headers: H })
   };
 
-  const browser = await chromium.launch({ headless: !process.env.HEADED, slowMo: process.env.HEADED ? 150 : 0 });
+  const browser = await engine.launch({ headless: !process.env.HEADED, slowMo: process.env.HEADED ? 150 : 0 });
+console.log(`browser: ${browserLabel}`);
   const results = [];
   try {
     for (const m of MATRICES.filter((x) => !MATRIX || x.key === MATRIX)) {
       const mark = `UJI OTOMATIS ${m.key} ${new Date().toISOString().slice(11, 19)}`;
-      const ctx = await browser.newContext({ ...m.opts, colorScheme: m.theme, permissions: ['clipboard-read', 'clipboard-write'] });
+      const ctx = await browser.newContext({ ...device(m.opts), colorScheme: m.theme, permissions: perms(['clipboard-read', 'clipboard-write']) });
       await ctx.addInitScript((t) => { if (!sessionStorage.getItem('qd_init')) { localStorage.removeItem('qd_theme_choice'); sessionStorage.setItem('qd_init', '1'); } }, m.theme);
       const page = await ctx.newPage();
       const errors = [];
@@ -415,7 +430,7 @@ async function main() {
       let current = '-';
       page.on('console', (msg) => { if (!auditing && /Content Security Policy/i.test(msg.text())) csp.push(`[${current}] ${msg.text().slice(0, 160)}`); });
       const extra = [];
-      const fresh = async () => { const c = await browser.newContext({ ...m.opts, colorScheme: m.theme }); extra.push(c); return c.newPage(); };
+      const fresh = async () => { const c = await browser.newContext({ ...device(m.opts), colorScheme: m.theme }); extra.push(c); return c.newPage(); };
       const st = {};
       await login(page);
       console.log(`== ${m.name}`);

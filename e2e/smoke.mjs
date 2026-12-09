@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { browserLabel, device, engine, perms } from './browser.mjs';
 
 const env = Object.fromEntries(
   readFileSync(new URL('../.env', import.meta.url), 'utf8')
@@ -28,8 +28,10 @@ const IMG_NAME = `uji-otomatis-${Date.now()}.png`;
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAwMDAxMDAAAAeBAEB3RfwVwAAAABJRU5ErkJggg==', 'base64');
 
 const results = [];
+let lastCheck = 'awal';
 const check = (name, ok, detail = '') => {
   results.push({ name, ok });
+  lastCheck = name;
   console.log(`${ok ? '✓' : '✗'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
@@ -83,11 +85,12 @@ async function restoreRetention() {
   else await sql(`delete from public.user_settings where owner_id = '${ownerId}'`);
 }
 
-const browser = await chromium.launch({ headless: !process.env.HEADED });
+const browser = await engine.launch({ headless: !process.env.HEADED });
+console.log(`browser: ${browserLabel}`);
 const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
 const page = await context.newPage();
 const pageErrors = [];
-page.on('pageerror', (e) => pageErrors.push(e.message));
+page.on('pageerror', (e) => pageErrors.push(`${e.message} (setelah: ${lastCheck})`));
 
 try {
   const start = await counts();
@@ -115,7 +118,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-testid="realtime-status"]')?.textContent.includes('Realtime Terhubung'), null, { timeout: 15000 });
 
   // Perangkat kedua (konteks browser terpisah = sesi terpisah) untuk uji sinkron realtime
-  const context2 = await browser.newContext({ viewport: { width: 440, height: 763 }, isMobile: true, hasTouch: true });
+  const context2 = await browser.newContext(device({ viewport: { width: 440, height: 763 }, isMobile: true, hasTouch: true }));
   const page2 = await context2.newPage();
   page2.on('pageerror', (e) => pageErrors.push(`[perangkat 2] ${e.message}`));
   await page2.goto(BASE_URL, { waitUntil: 'networkidle' });
