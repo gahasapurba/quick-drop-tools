@@ -102,6 +102,21 @@ function feedMatches(key: readonly unknown[], drop: Drop): boolean {
   return q === '' && (type === 'all' || type === drop.type);
 }
 
+/**
+ * Statistik penyimpanan dimuat ulang sekali per rentetan perubahan. Tanpa jeda, 40 drop yang masuk
+ * lewat realtime sekaligus memicu ~80 query statistik (boros egress; Safari mencatat request yang
+ * dibatalkan sebagai error).
+ */
+const statsTimers = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
+export const STATS_REFRESH_DELAY_MS = 300;
+export function invalidateStatsSoon(client: QueryClient): void {
+  clearTimeout(statsTimers.get(client));
+  statsTimers.set(client, setTimeout(() => {
+    statsTimers.delete(client);
+    void client.invalidateQueries({ queryKey: dropKeys.stats });
+  }, STATS_REFRESH_DELAY_MS));
+}
+
 /** Drop baru: tampil di daftar pin atau di halaman pertama riwayat yang cocok (tanpa duplikat). */
 export function addDropToCache(client: QueryClient, drop: Drop): void {
   if (drop.pinned) {
@@ -115,7 +130,7 @@ export function addDropToCache(client: QueryClient, drop: Drop): void {
     // Hasil pencarian yang sedang terbuka dimuat ulang
     client.invalidateQueries({ queryKey: dropKeys.feedRoot, predicate: (q) => (q.queryKey[3] as string) !== '' });
   }
-  client.invalidateQueries({ queryKey: dropKeys.stats });
+  invalidateStatsSoon(client);
 }
 
 function mapAll(client: QueryClient, fn: (list: Drop[]) => Drop[]): void {
@@ -126,7 +141,7 @@ function mapAll(client: QueryClient, fn: (list: Drop[]) => Drop[]): void {
 export function removeDropsFromCache(client: QueryClient, ids: string[]): void {
   const gone = new Set(ids);
   mapAll(client, (list) => list.filter((d) => !gone.has(d.id)));
-  client.invalidateQueries({ queryKey: dropKeys.stats });
+  invalidateStatsSoon(client);
 }
 
 const newestFirst = (a: Drop, b: Drop) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0);

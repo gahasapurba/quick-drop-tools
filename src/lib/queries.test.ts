@@ -47,3 +47,26 @@ describe('paginasi tetap benar setelah sisipan realtime', () => {
     expect(ids(out)).toEqual([['c', 'lama', 'b']]);
   });
 });
+
+describe('invalidateStatsSoon', () => {
+  it('reloads the storage stats once for a burst of realtime changes', async () => {
+    const { vi } = await import('vitest');
+    const { QueryClient } = await import('@tanstack/react-query');
+    const { invalidateStatsSoon, STATS_REFRESH_DELAY_MS, dropKeys } = await import('./queries');
+    vi.useFakeTimers();
+    try {
+      const client = new QueryClient();
+      const spy = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
+      for (let i = 0; i < 40; i++) invalidateStatsSoon(client);
+      expect(spy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(STATS_REFRESH_DELAY_MS);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith({ queryKey: dropKeys.stats });
+      invalidateStatsSoon(client);
+      vi.advanceTimersByTime(STATS_REFRESH_DELAY_MS);
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
