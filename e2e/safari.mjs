@@ -32,7 +32,24 @@ const exec = (fn, ...args) => wd('POST', S('/execute/sync'), { script: `return (
 const go = (url) => wd('POST', S('/url'), { url });
 async function waitFor(fn, ms = 20000, ...args) { const t = Date.now(); while (Date.now() - t < ms) { if (await exec(fn, ...args).catch(() => false)) return true; await sleep(300); } return false; }
 const el = async (css) => Object.values(await wd('POST', S('/element'), { using: 'css selector', value: css }))[0];
-const typeInto = async (css, text) => { const id = await el(css); await wd('POST', S(`/element/${id}/clear`), {}).catch(() => {}); await wd('POST', S(`/element/${id}/value`), { text }); };
+// safaridriver sometimes drops a keystroke (seen 24 Dec 2026: one letter of the email went missing, so the
+// login was refused). Type for real, then check the field; if it differs, type once more, and as a last
+// resort set the value through the native setter + input event so React sees it.
+const typeInto = async (css, text, { setterFallback = true } = {}) => {
+  const id = await el(css);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await wd('POST', S(`/element/${id}/clear`), {}).catch(() => {});
+    await wd('POST', S(`/element/${id}/value`), { text });
+    if (await exec((c) => document.querySelector(c).value, css) === text) return;
+  }
+  if (!setterFallback) return;
+  await exec((c, t) => {
+    const e = document.querySelector(c);
+    const proto = e instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, t);
+    e.dispatchEvent(new Event('input', { bubbles: true }));
+  }, css, text);
+};
 const clickEl = async (css) => wd('POST', S(`/element/${await el(css)}/click`), {});
 const shot = async (name) => { if (SHOT_DIR) writeFileSync(join(SHOT_DIR, `safari-${name}.png`), Buffer.from(await wd('GET', S('/screenshot')), 'base64')); };
 
@@ -83,7 +100,7 @@ try {
       check(`${tag}: ${theme} theme applied`, theme === 'dark' ? st.lum < 0.3 : st.lum > 0.7, `(${st.lum.toFixed(2)})`);
       check(`${tag}: no horizontal overflow`, st.overflow <= 1, `(${st.overflow}px)`);
       // Typing works (nothing is sent)
-      await typeInto('#dropText', 'uji safari tidak dikirim');
+      await typeInto('#dropText', 'uji safari tidak dikirim', { setterFallback: false }); // real keystrokes only
       const typed = await exec(() => document.querySelector('#dropText').value);
       await exec(() => { const t = document.querySelector('#dropText'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(t, ''); t.dispatchEvent(new Event('input', { bubbles: true })); });
       check(`${tag}: typing in the composer works`, typed === 'uji safari tidak dikirim');
